@@ -1,8 +1,9 @@
 name: Build
 
 # Automatischer Build-Check. build-ipa.yml taugt dafür nicht: die läuft nur
-# manuell und veröffentlicht am Ende ein GitHub-Release. Hier zählt allein,
-# ob der Code übersetzt – deshalb ohne IPA-Verpackung und ohne Release.
+# manuell und veröffentlicht am Ende ein GitHub-Release. Hier zählt, ob der
+# Code übersetzt und die Unit-Tests bestehen – ohne IPA-Verpackung und ohne
+# Release.
 on:
   push:
     branches: [main]
@@ -10,7 +11,7 @@ on:
 
 jobs:
   build:
-    name: Release-Build (iphoneos, unsigniert)
+    name: Release-Build (iphoneos, unsigniert) und Unit-Tests
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,3 +75,33 @@ jobs:
             fehler=1
           fi
           exit $fehler
+
+      # Unit-Tests (Target wickelTests) im iOS-Simulator: Einlesen und Maße
+      # der Ansicht „Verlauf“ mit erfundenen Antworten, Zwischenspeicher und
+      # Verhalten ohne Verbindung. Ein Lauf ohne ausgeführte Tests gilt als
+      # Fehler – sonst fiele nicht auf, wenn das Target aus dem Schema fällt.
+      - name: Unit-Tests
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          geraete = json.load(sys.stdin)["devices"]
+          def version(laufzeit):
+              return [int(z) for z in re.findall(r"\d+", laufzeit.split("iOS-")[-1])]
+          for laufzeit in sorted((l for l in geraete if "iOS-" in l), key=version, reverse=True):
+              for geraet in geraete[laufzeit]:
+                  if geraet["name"].startswith("iPhone"):
+                      print(geraet["udid"]); print(geraet["name"], laufzeit, file=sys.stderr); sys.exit(0)
+          sys.exit("kein iPhone-Simulator gefunden")
+          ')
+          xcodebuild test \
+            -project wickel.xcodeproj \
+            -scheme wickel \
+            -destination "id=$udid" \
+            -derivedDataPath DerivedDataTests \
+            -only-testing:wickelTests \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO > unit-tests.log 2>&1 || { tail -n 150 unit-tests.log; exit 1; }
+          grep -E "^Test (Suite|Case) .*(passed|failed)|Executed [0-9]+ tests?" unit-tests.log
+          grep -Eq "Test Suite 'MhVerlaufTests' passed" unit-tests.log
+          grep -Eq "Executed [1-9][0-9]* tests?, with 0 failures" unit-tests.log
