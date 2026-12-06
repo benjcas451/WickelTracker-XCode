@@ -45,6 +45,16 @@ func createConfiguredWickelService(offlineFaehig: Bool = false) -> WickelService
   return OfflineService(innen: dienst, zugang: zugang)
 }
 
+/// Für die Ansicht „Verlauf“: der Server-Zugang samt Kennung (Modus +
+/// Basis-URL, trennt die zwischengespeicherten Antworten je Server). nil im
+/// lokalen Modus – dort rechnet kein Server, die App zeigt Beispieldaten.
+func createVerlaufZugang() -> (dienst: ApiService, kennung: String)? {
+  guard let kennung = aktuellerZugang(),
+    let dienst = createServerOderDemoService() as? ApiService
+  else { return nil }
+  return (dienst, kennung)
+}
+
 /// Kennung des aktuellen Zugangs (Modus + Basis-URL); nil im Demo-Modus, der
 /// ohnehin lokal arbeitet und keine Warteschlange braucht.
 private func aktuellerZugang() -> String? {
