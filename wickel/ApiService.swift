@@ -81,17 +81,43 @@ final class ApiService: NSObject, WickelService {
     }
   }
 
+  // MARK: - Verlauf
+
+  /// Rohantwort der Ansicht „Verlauf“ (`GET api.php?action=verlauf&zeitraum=…`,
+  /// JSON nach Verlauf-Vertrag). Unausgepackt, damit die App sie unverändert
+  /// zwischenspeichern kann; der Server rechnet, die App zeichnet nur.
+  func verlaufRoh(zeitraum: String) async throws -> Data {
+    try await sendeRoh("GET", action: "verlauf", zusatz: [("zeitraum", zeitraum)])
+  }
+
   // MARK: - Transport
 
   private func send(_ method: String, action: String, body: [String: Any]? = nil)
     async throws -> [String: Any]
   {
+    let data = try await sendeRoh(method, action: action, body: body)
+    if data.isEmpty { return [:] }
+    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      throw ServiceError(message: "Unerwartete Antwort (kein JSON).")
+    }
+    return json
+  }
+
+  /// Schickt die Anfrage mit dem Schutz des gewählten Zugangs (mTLS, API-Key,
+  /// Cloudflare Service Token) und liefert den Antworttext eines 2xx.
+  private func sendeRoh(
+    _ method: String, action: String, zusatz: [(String, String)] = [],
+    body: [String: Any]? = nil
+  ) async throws -> Data {
     guard !baseURL.isEmpty else {
       throw ServiceError(
         message: "Keine API-URL konfiguriert. Bitte in den Einstellungen die "
           + "Basis-URL des Servers hinterlegen.")
     }
-    guard let url = URL(string: "\(baseURL)api.php?action=\(action)") else {
+    let weitere = zusatz.map { name, wert in
+      "&\(name)=\(wert.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")"
+    }.joined()
+    guard let url = URL(string: "\(baseURL)api.php?action=\(action)\(weitere)") else {
       throw ServiceError(message: "Ungültige API-URL: \(baseURL)")
     }
 
@@ -135,11 +161,7 @@ final class ApiService: NSObject, WickelService {
         message: "Fehler \(http.statusCode): \(Self.meldung(aus: data))",
         statusCode: http.statusCode)
     }
-    if data.isEmpty { return [:] }
-    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-      throw ServiceError(message: "Unerwartete Antwort (kein JSON).")
-    }
-    return json
+    return data
   }
 
   /// Zieht `{"error": "..."}` heraus bzw. kürzt eine HTML-Fehlerseite.

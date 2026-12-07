@@ -205,6 +205,9 @@ struct MhButtonInhalt: View {
 struct MhSegmente: View {
   let optionen: [String]
   @Binding var gewaehlt: Int
+  /// Optional: ausgeschriebene Namen für die Sprachausgabe, wenn die
+  /// sichtbaren Texte Abkürzungen sind („30 T“ → „30 Tage“).
+  var beschreibungen: [String] = []
 
   var body: some View {
     // Tippfläche = volle Höhe (44 pt); die sichtbare Form sitzt 3 pt
@@ -231,6 +234,7 @@ struct MhSegmente: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(beschreibungen.indices.contains(index) ? beschreibungen[index] : text)
         .accessibilityAddTraits(aktiv ? [.isSelected] : [])
       }
     }

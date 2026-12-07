@@ -78,6 +78,9 @@ enum Mh {
   static let data1 = mhFarbe(0x82BD9B, 0xA8D5BA)
   static let data2 = mhFarbe(0xEDD374, 0xF7E8A4)
   static let data3 = mhFarbe(0xB592CA, 0xCDB4DB)
+  static let data4 = mhFarbe(0x47825F, 0x5FA07C)
+  static let data5 = mhFarbe(0xA2ABA6, 0x7C857F)
+  static let data6 = mhFarbe(0x7D5591, 0x9A6FB0)
   static let dataTrack = mhFarbe(0xEDF0EE, 0x343A36)
   static let successFg = mhFarbe(0x38664C, 0xA8D5BA)
   static let successBg = mhFarbe(0xE1F3E8, 0x263B2F)
@@ -87,6 +90,20 @@ enum Mh {
   static let errorBg = mhFarbe(0xFAE3E1, 0x3F2523)
   static let infoFg = mhFarbe(0x7D5591, 0xCDB4DB)
   static let infoBg = mhFarbe(0xF1E9F6, 0x352B3C)
+
+  /// Datenfarbe zu einem Token-Namen aus dem Verlauf-Vertrag (`data-1` …
+  /// `data-6`). Der Server schickt nur Namen, nie Farbwerte; ein unbekannter
+  /// Name fällt auf `data1` zurück.
+  static func datenfarbe(_ rolle: String) -> Color {
+    switch rolle {
+    case "data-2": return data2
+    case "data-3": return data3
+    case "data-4": return data4
+    case "data-5": return data5
+    case "data-6": return data6
+    default: return data1
+    }
+  }
 
   // MARK: Radien (Guide Abschnitt 5)
 

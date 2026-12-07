@@ -20,7 +20,8 @@ Design-Familie).
 |---|---|---|
 | `wickel` | iPhone-App (SwiftUI, iOS 16+) | `org.dwarftsch.wickel` |
 | `WickelWatch` | watchOS-App (SwiftUI, watchOS 10+), im App-Bundle eingebettet | `org.dwarftsch.wickel.watchkitapp` |
-| `wickelTests` / `wickelUITests` | Test-Templates | — |
+| `wickelTests` | Unit-Tests (Ansicht „Verlauf“: Einlesen, Maße, Speicher, Lader) | — |
+| `wickelUITests` | Bildschirmfotos (`ScreenshotTests`) und Start-Tests | — |
 
 Alle Targets sind bewusst **auf iOS/watchOS beschränkt**
 (`SUPPORTED_PLATFORMS`) — macOS/visionOS wieder zu aktivieren bricht
@@ -62,6 +63,10 @@ pairs`), iPhone-App starten — sie schiebt den aktuellen Stand per
   native App startet als **2.0.0**.
 
 ## CI / Releases (`.github/workflows/build-ipa.yml`)
+
+`ci.yml` (bei jedem Pull Request und auf `main`) baut die App unsigniert und
+lässt danach die **Unit-Tests** (`wickelTests`) im iOS-Simulator laufen; ein
+Lauf, in dem kein Test ausgeführt wurde, gilt als Fehler.
 
 Manuell per *workflow_dispatch*: baut eine **unsignierte IPA**
 (inkl. eingebetteter Watch-App) und hängt sie an ein GitHub-Release
@@ -115,6 +120,13 @@ wickel/                          iPhone-App
   MhBausteine.swift              Bausteine des Guides (Kopf, Buttons, Listen, Hinweise …)
   WickelDarstellung.swift        Wickel-Typen: Reihenfolge, Datenfarben, Eintrags-Zeile,
                                  Statistik-Zeile, Toast, Zeitangaben
+  MhVerlauf.swift                Ansicht „Verlauf“ (Guide-Baustein, ohne SwiftUI): Modell
+                                 des Verlauf-Vertrags, Leser, Maße, Speicher, Lader
+  MhDiagramm.swift               Ansicht „Verlauf“ (Guide-Baustein, Swift Charts): Balken,
+                                 Kurve, Ring, Legende, Hinweis beim Antippen, Tabelle
+  VerlaufModell.swift            woher die Antwort kommt: Server, Zwischenspeicher oder
+                                 mitgelieferte Beispielantwort (lokaler Modus)
+  Beispiele/wickel-*.json        erfundene Beispielantworten für den lokalen Modus
   Bildschirmfotos.swift          nur Debug: erfundene Testdaten für den UI-Test
   HomeView/HomeViewModel/SettingsView.swift   UI
 WickelWatch/                     watchOS-App (aus der Flutter-Ära 1:1 übernommen,
@@ -146,6 +158,36 @@ folgt dem, sodass eine HTML-Seite mit Status 200 ankommt. `ApiService` und
 als Token-Problem. Die Uhr behandelt den Fall wie „Server nicht erreichbar“
 und weicht auf das iPhone aus: die Anfrage wurde am Rand abgefangen, hat den
 Server also nachweislich nie erreicht.
+
+## Ansicht „Verlauf“ (Diagramme)
+
+Unter dem Titel wechselt ein Schalter zwischen **Eintragen** und **Verlauf**.
+Der Verlauf zeigt für 7 Tage, 30 Tage (Standard), 6 Monate und 1 Jahr die
+Kennzahlen und Diagramme, die auch die Webseite zeigt.
+
+**Der Server rechnet, die App zeichnet nur.** Sie holt
+`GET <Basis>api.php?action=verlauf&zeitraum=7t|30t|6m|1j` (Schutz wie bei
+allen anderen Aufrufen) und zeichnet, was im JSON steht – in der Reihenfolge
+des Servers, mit dessen Titeln, Namen, Einheiten und Farbrollen (`data-1` …
+`data-6`). Format: „Verlauf-Vertrag“, Version 1 (im Design-Guide,
+`docs/verlauf-vertrag.md`). In der App gibt es keine Bündelung, keine
+Durchschnitte und keine Zeitzonenlogik; nur die Prozentanteile im Ring, die
+Summe im Hinweis und die Achsenskala entstehen in der Oberfläche. Kommt
+später ein Diagramm dazu, ändert sich nur der Server. Eine unbekannte
+Diagrammart wird übersprungen; bei einer anderen Vertragsversion steht ein
+Hinweis, dass die App ein Update braucht.
+
+| Betrieb | Was zu sehen ist |
+|---|---|
+| Server erreichbar | die frische Antwort; sie wird je Zugang und Zeitraum im Caches-Ordner abgelegt |
+| ohne Verbindung | die zuletzt geladene Antwort mit „Stand: … · ohne Verbindung“; wurde der Zeitraum nie geladen, ein Satz und „Erneut versuchen“ |
+| Server lehnt ab (400, 401 …) | die Fehlermeldung, kein alter Stand |
+| lokaler Modus (SQLite) | eine fest mitgelieferte, erfundene Beispielantwort, als „Beispieldaten“ gekennzeichnet – bewusst keine zweite Rechenlogik in der App |
+
+`MhVerlauf.swift` und `MhDiagramm.swift` sind Bausteine des Design-Guides
+(wie `MhTheme.swift`/`MhBausteine.swift`) und enthalten nichts
+Wickel-Spezifisches; app-eigen ist nur `VerlaufModell.swift`. Die Uhr-App
+hat keine Verlauf-Ansicht.
 
 ## Offline-Betrieb
 
@@ -300,7 +342,10 @@ Urin + Stuhlgang = halber Punkt data2/data1, Nur Stuhlgang = data3
 von Hand) startet den UI-Test `ScreenshotTests` im Simulator, hell/dunkel
 mit normaler und großer Schrift, und legt die Bilder als Artefakt
 „bildschirmfotos“ ab. Die App läuft dabei im Debug-Build im Modus „Lokal
-(SQLite)“ mit erfundenen Einträgen.
+(SQLite)“ mit erfundenen Einträgen. Für die Ansicht „Verlauf“ reicht der
+Test zusätzlich erfundene Antworten herein (Leerzustand, anderes Format,
+Stand ohne Verbindung, Fehler) – siehe `wickel/Bildschirmfotos.swift`.
+Vor den Fotos laufen im selben Workflow die Unit-Tests.
 
 ## Sicherheit / was nie ins Repo darf
 

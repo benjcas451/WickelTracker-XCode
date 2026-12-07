@@ -1,12 +1,17 @@
+import Combine
+import Foundation
 import SwiftUI
 
 struct HomeView: View {
   @StateObject private var model = HomeViewModel()
+  @StateObject private var verlauf = VerlaufModell()
   @Environment(\.scenePhase) private var szenenPhase
   @Environment(\.accessibilityReduceMotion) private var wenigerBewegung
 
   @State private var zeigeEinstellungen = false
   @State private var zeigeUndoNachfrage = false
+  /// 0 = Eintragen, 1 = Verlauf (Diagramme).
+  @State private var ansicht = 0
 
   var body: some View {
     ScrollView {
@@ -15,20 +20,36 @@ struct HomeView: View {
         // Ladefehler erreichbar bleiben.
         MhKopf("Wickel-Tracker") {
           MhSymbolButton("MhRefresh", beschreibung: "Aktualisieren") {
-            model.aktualisieren()
+            aktualisieren()
           }
           MhSymbolButton("MhSliders", beschreibung: "Einstellungen") {
             zeigeEinstellungen = true
           }
           .accessibilityIdentifier("einstellungen")
         }
-        // Offline-Hinweis gleich unter dem Titel: man kann weiterarbeiten,
-        // der Stand ist aber noch nicht beim Server.
-        if model.offlineGrund != nil || model.ausstehend > 0 {
-          OfflineHinweis(grund: model.offlineGrund, ausstehend: model.ausstehend)
-            .padding(.bottom, Mh.abstand4)
+        // Wie im Web: unter dem Titel zwischen Eintragen und Verlauf wechseln.
+        MhSegmente(optionen: ["Eintragen", "Verlauf"], gewaehlt: $ansicht)
+          .frame(maxWidth: 360)
+          .padding(.bottom, Mh.abstand6)
+        if ansicht == 0 {
+          // Offline-Hinweis über dem Inhalt: man kann weiterarbeiten, der
+          // Stand ist aber noch nicht beim Server.
+          if model.offlineGrund != nil || model.ausstehend > 0 {
+            OfflineHinweis(grund: model.offlineGrund, ausstehend: model.ausstehend)
+              .padding(.bottom, Mh.abstand4)
+          }
+          inhalt
+        } else {
+          // Das Laden hängt an der offenen Ansicht, nicht am Tipp auf den
+          // Schalter: Sie lädt beim Erscheinen frisch und verwirft ihren
+          // Stand beim Schließen – ein neuer Eintrag zählt danach sicher mit.
+          MhVerlaufAnsicht(
+            zustand: verlauf.zustand, zeitraeume: VerlaufModell.zeitraeume,
+            zeitraum: $verlauf.zeitraum, onErneut: verlauf.laden
+          )
+          .task { verlauf.laden() }
+          .onDisappear { verlauf.verwerfen() }
         }
-        inhalt
       }
       .padding(.horizontal, Mh.rand)
       .padding(.top, Mh.abstand2)
@@ -36,7 +57,7 @@ struct HomeView: View {
       .frame(maxWidth: 640)
       .frame(maxWidth: .infinity)
     }
-    .refreshable { model.aktualisieren() }
+    .refreshable { aktualisieren() }
     .background(Mh.bg.ignoresSafeArea())
     // Grund unter der Statusleiste: gescrollter Inhalt verschwindet darunter.
     .safeAreaInset(edge: .top, spacing: 0) {
@@ -59,7 +80,7 @@ struct HomeView: View {
       try? await Task.sleep(nanoseconds: 2_500_000_000)
       if !Task.isCancelled { model.rueckmeldung = nil }
     }
-    .sheet(isPresented: $zeigeEinstellungen, onDismiss: model.datenquelleNeuAufbauen) {
+    .sheet(isPresented: $zeigeEinstellungen, onDismiss: datenquelleNeuAufbauen) {
       SettingsView()
     }
     .alert("Letzten Eintrag löschen?", isPresented: $zeigeUndoNachfrage) {
@@ -81,8 +102,35 @@ struct HomeView: View {
     // abarbeiten – zwischendurch kann die Verbindung wiedergekommen sein,
     // ohne dass die Wache lief.
     .onChange(of: szenenPhase) { neu in
-      if neu == .active { model.aktualisieren() }
+      if neu == .active {
+        model.aktualisieren()
+        if ansicht == 1 { verlauf.laden() }
+      }
     }
+    // Einträge von der Apple Watch ändern die Zahlen auch, während der
+    // Verlauf offen ist.
+    .onReceive(
+      NotificationCenter.default.publisher(for: .wickelWatchAenderung)
+        .receive(on: DispatchQueue.main)
+    ) { _ in
+      if ansicht == 1 { verlauf.laden() }
+    }
+  }
+
+  /// Lädt die sichtbare Ansicht neu.
+  private func aktualisieren() {
+    if ansicht == 1 {
+      verlauf.laden()
+    } else {
+      model.aktualisieren()
+    }
+  }
+
+  /// Nach dem Schließen der Einstellungen gilt womöglich ein anderer Zugang.
+  private func datenquelleNeuAufbauen() {
+    model.datenquelleNeuAufbauen()
+    verlauf.datenquelleNeuAufbauen()
+    if ansicht == 1 { verlauf.laden() }
   }
 
   // MARK: - Inhalt
