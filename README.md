@@ -1,7 +1,7 @@
 # Wickel-Tracker (iOS + watchOS)
 
 Native iOS-App zur Erfassung von Wickel-Vorgängen (Urin / Stuhlgang /
-Beides, optional Stoffwindel), mit eingebetteter watchOS-App. Swift,
+Beides, optional Stoffwindel oder Töpfchen), mit eingebetteter watchOS-App. Swift,
 SwiftUI, keine externen Abhängigkeiten (kein SPM, keine Pods). Portiert
 von einer Flutter-App — Bestandsdaten, Einstellungen und sogar noch
 unbestätigte Watch-Einträge werden beim App-Store-Update nahtlos
@@ -81,8 +81,8 @@ Die App ersetzt eine Flutter-App unter derselben Bundle-ID. Beim Update
 bleiben alle Nutzerdaten erhalten (im Simulator verifiziert):
 
 - **SQLite:** identische Datei `wickel_demo.db` im Documents-Ordner,
-  identisches Schema, `PRAGMA user_version = 2` inkl. Upgrade-Pfad von v1
-  (`stoffwindel`-Spalte). Der `IsoZeit`-Parser toleriert auch die
+  identisches Schema bis `PRAGMA user_version = 2` inkl. Upgrade-Pfad von
+  v1 (`stoffwindel`-Spalte); Version 3 ergänzt die Spalte `toepfchen`. Der `IsoZeit`-Parser toleriert auch die
   Mikrosekunden-Präzision alter Dart-Einträge. `last`/`undo` sortieren
   nach `time`, nicht `id` — Watch-Einträge können nachträglich mit
   älterem Zeitpunkt eintreffen.
@@ -239,13 +239,16 @@ während der Eintrag noch beim iPhone liegt.
 Drei Strecken, alle byte-kompatibel zur abgelösten Flutter-App:
 
 1. **Uhr → iPhone (Einträge):** `{"v":1, "action":"add", "id":<UUID>,
-   "type", "time", "stoffwindel"}` — parallel per `transferUserInfo`
+   "type", "time", "stoffwindel", "toepfchen"}` (`toepfchen` nur bei einem
+   Töpfchen-Eintrag, fehlt = nein) — parallel per `transferUserInfo`
    (garantiert) und `sendMessage` (schnell). Das iPhone dedupliziert über
    die UUID, legt den Eintrag in der gewählten Datenquelle an und
    bestätigt erst dann (persistente Warteschlange, nichts geht verloren).
 2. **iPhone → Uhr (Snapshot):** `updateApplicationContext` mit
-   `{lastType, lastTime, lastStoffwindel, stoffwindelEnabled,
-   todayTotal, updatedAt}`.
+   `{lastType, lastTime, lastStoffwindel, lastToepfchen,
+   stoffwindelEnabled, toepfchenEnabled, todayTotal, updatedAt}`. Fehlende
+   Töpfchen-Felder gelten als „nein“ – alte Uhr und neues iPhone (und
+   umgekehrt) arbeiten weiter zusammen.
 3. **Direktbetrieb:** Mit `getConnection` übernimmt die Uhr die
    Server-Verbindung des iPhones (bei mTLS inkl. PEMs, base64; im
    Cloudflare-Modus inkl. `cf_access_client_id` und
@@ -261,14 +264,36 @@ Alle Endpunkte unter `<Basis-URL>api.php`, Antworten JSON.
 
 | Endpunkt | Zweck |
 |---|---|
-| `POST api.php?action=wickeln` | Eintrag anlegen: `{"typ": "urin", "stoffwindel": false}` (Server stempelt die Zeit selbst) |
-| `GET api.php?action=stats` | Statistik je Zeitraum mit total + Prozentanteilen je Typ, plus `last` |
+| `POST api.php?action=wickeln` | Eintrag anlegen: `{"typ": "urin", "stoffwindel": false}` (Server stempelt die Zeit selbst); bei einem Töpfchen-Eintrag zusätzlich `"toepfchen": true` |
+| `GET api.php?action=stats` | Statistik je Zeitraum mit total + Prozentanteilen je Typ, `stoffwindelPct` und `toepfchenPct`, plus `last` (mit `stoffwindel`, `toepfchen`) |
 | `GET api.php?action=last` | letzter Eintrag |
 | `GET api.php?action=heute` | Anzahl heute |
 | `POST api.php?action=undo_last` | letzten Eintrag löschen (404 = keiner vorhanden) |
 | `POST api.php?action=undo` | Eintrag nach ID löschen: `{"id": 42}` |
 
-Lokale Tabelle: `entries(id, type, time, stoffwindel)`.
+Lokale Tabelle: `entries(id, type, time, stoffwindel, toepfchen)`.
+
+### Stoffwindel und Töpfchen
+
+Beide Funktionen lassen sich in den Einstellungen einzeln einschalten
+(je Gerät, anfangs aus) und zeigen dann je eine Umschaltfläche auf der
+Startseite und – vom iPhone gespiegelt – auf der Uhr.
+
+- **Ein Eintrag ist entweder Stoffwindel oder Töpfchen, nie beides.** Wer
+  die eine Fläche auf „Ja“ stellt, stellt die andere auf „Nein“; beide
+  dürfen auf „Nein“ stehen. „Ja“ bleibt stehen, bis man es zurückstellt
+  (`Merkmalwahl` in `wickel/Merkmal.swift`, Spiegel in der Watch-App).
+- **Senden:** `"toepfchen": true` steht nur im Körper eines
+  Töpfchen-Eintrags, sonst fehlt das Feld. Der Server lehnt beides zugleich
+  mit `400` ab; der lokale Modus tut dasselbe mit demselben Text.
+- **Lesen:** Fehlen `toepfchen` oder `toepfchenPct` in einer Antwort, gelten
+  sie als nein bzw. 0 – ein älterer Server bleibt benutzbar.
+- **Mitgeführt** wird das Merkmal in der Offline-Warteschlange, im lokalen
+  Modus und in der lokalen Sicherung (`"toepfchen": 0|1` je Eintrag, Format
+  bleibt 1; ältere Sicherungen ohne das Feld bleiben lesbar).
+- **Verlauf:** Das Diagramm „Töpfchen pro Tag“ liefert der Server, sobald
+  es im Zeitraum solche Einträge gibt; die App zeichnet es ohne eigenes
+  Zutun.
 
 ## Sicherung & Gerätewechsel
 

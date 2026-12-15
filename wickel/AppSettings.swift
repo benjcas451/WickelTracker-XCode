@@ -34,6 +34,7 @@ enum AppSettings {
     static let apiKeyBaseUrl = "api_key_base_url"
     static let cloudflareBaseUrl = "cloudflare_base_url"
     static let stoffwindel = "stoffwindel_enabled"
+    static let toepfchen = "toepfchen_enabled"
     static let certBookmark = "cert_folder_bookmark_ios"
     static let certLabel = "cert_folder_label_ios"
     static let migriert = "migriert_von_flutter"
@@ -136,6 +137,13 @@ enum AppSettings {
   static var stoffwindelEnabled: Bool {
     get { defaults.bool(forKey: Key.stoffwindel) }
     set { defaults.set(newValue, forKey: Key.stoffwindel) }
+  }
+
+  /// Zeigt beim Eintragen die Töpfchen-Umschaltfläche an. Je Gerät
+  /// gespeichert, anfangs aus.
+  static var toepfchenEnabled: Bool {
+    get { defaults.bool(forKey: Key.toepfchen) }
+    set { defaults.set(newValue, forKey: Key.toepfchen) }
   }
 
   /// Security-scoped Bookmark eines frei gewählten Zertifikats-Ordners

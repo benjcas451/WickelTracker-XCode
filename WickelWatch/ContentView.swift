@@ -12,12 +12,25 @@ struct ContentView: View {
         LastEntryView(
           type: store.lastType,
           time: store.lastTime,
-          stoffwindel: store.stoffwindelEnabled && store.lastStoffwindel
+          stoffwindel: store.stoffwindelEnabled && store.lastStoffwindel,
+          toepfchen: store.toepfchenEnabled && store.lastToepfchen
         )
 
         if store.stoffwindelEnabled {
           Toggle(isOn: $store.stoffwindelActive) {
             Label("Stoffwindel", systemImage: "washer.fill")
+              .font(Mh.button)
+              .foregroundStyle(Mh.text)
+          }
+          .tint(Mh.primary)
+          .padding(.bottom, 2)
+        }
+
+        // „Ja“ stellt den Stoffwindel-Schalter auf „Nein“ und umgekehrt
+        // (WatchStore.merkmal).
+        if store.toepfchenEnabled {
+          Toggle(isOn: $store.toepfchenActive) {
+            Label("Töpfchen", systemImage: LastEntryView.toepfchenSymbol)
               .font(Mh.button)
               .foregroundStyle(Mh.text)
           }
@@ -178,6 +191,10 @@ struct LastEntryView: View {
   let type: WickelType?
   let time: Date?
   let stoffwindel: Bool
+  let toepfchen: Bool
+
+  /// SF-Symbol der Töpfchen-Funktion (die Uhr nutzt durchgehend SF-Symbole).
+  static let toepfchenSymbol = "toilet.fill"
 
   var body: some View {
     VStack(spacing: 2) {
@@ -196,7 +213,12 @@ struct LastEntryView: View {
               .foregroundStyle(Mh.textSecondary)
           }
         }
-        if stoffwindel {
+        // Ein Eintrag trägt höchstens eines der beiden Merkmale.
+        if toepfchen {
+          Label("Töpfchen", systemImage: Self.toepfchenSymbol)
+            .font(Mh.caption)
+            .foregroundStyle(WickelType.stoffwindelColor)
+        } else if stoffwindel {
           Label("Stoffwindel", systemImage: "washer.fill")
             .font(Mh.caption)
             .foregroundStyle(WickelType.stoffwindelColor)

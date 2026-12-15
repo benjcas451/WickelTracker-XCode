@@ -2,7 +2,8 @@ import Foundation
 
 /// Portables JSON-Backup der lokalen Datenbank. Format identisch zur
 /// Flutter-/Android-App (format=1, app=wickel) – alte Backups bleiben
-/// wiederherstellbar und umgekehrt.
+/// wiederherstellbar und umgekehrt. Je Eintrag steht seit Version 2.3
+/// zusätzlich `toepfchen` (0/1); fehlt das Feld, gilt 0.
 enum LocalBackupService {
 
   private static let app = "wickel"
@@ -19,7 +20,10 @@ enum LocalBackupService {
   /// Serialisiert alle Zeilen als hübsch formatiertes Backup-JSON.
   static func exportJson(_ rows: [EntryRow]) throws -> Data {
     let eintraege: [[String: Any]] = rows.map { row in
-      ["id": row.id, "type": row.type, "time": row.time, "stoffwindel": row.stoffwindel]
+      [
+        "id": row.id, "type": row.type, "time": row.time, "stoffwindel": row.stoffwindel,
+        "toepfchen": row.toepfchen,
+      ]
     }
     let payload: [String: Any] = [
       "format": format,
@@ -87,7 +91,19 @@ enum LocalBackupService {
       else {
         throw ServiceError(message: "Eintrag \(id) hat einen ungültigen Stoffwindel-Wert.")
       }
-      return EntryRow(id: id, type: type, time: time, stoffwindel: stoffwindel)
+      // Sicherungen aus Versionen ohne Töpfchen nennen das Feld nicht.
+      var toepfchen = 0
+      if let roh = raw["toepfchen"] {
+        guard let wert = roh as? Int, wert == 0 || wert == 1 else {
+          throw ServiceError(message: "Eintrag \(id) hat einen ungültigen Töpfchen-Wert.")
+        }
+        toepfchen = wert
+      }
+      guard !(stoffwindel == 1 && toepfchen == 1) else {
+        throw ServiceError(message: "Eintrag \(id) ist zugleich Stoffwindel und Töpfchen.")
+      }
+      return EntryRow(
+        id: id, type: type, time: time, stoffwindel: stoffwindel, toepfchen: toepfchen)
     }
   }
 }

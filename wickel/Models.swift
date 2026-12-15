@@ -33,6 +33,12 @@ struct PeriodStats: Equatable, Codable {
   var stuhlgangPct = 0
   var beidesPct = 0
   var stoffwindelPct = 0
+  /// Anteil der Töpfchen-Einträge in ganzen Prozent (wie `stoffwindelPct`).
+  var toepfchenPct = 0
+
+  enum CodingKeys: String, CodingKey {
+    case total, urinPct, stuhlgangPct, beidesPct, stoffwindelPct, toepfchenPct
+  }
 
   func pctOf(_ type: WickelType) -> Int {
     switch type {
@@ -45,13 +51,47 @@ struct PeriodStats: Equatable, Codable {
   static let leer = PeriodStats()
 }
 
-/// Letzter Eintrag (Typ + Zeitpunkt) oder „keiner“.
+extension PeriodStats {
+  /// Der für den Offline-Modus abgelegte Stand einer älteren App-Version kennt
+  /// den Töpfchen-Anteil noch nicht – er bleibt lesbar und zählt als 0.
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(
+      total: try c.decode(Int.self, forKey: .total),
+      urinPct: try c.decode(Int.self, forKey: .urinPct),
+      stuhlgangPct: try c.decode(Int.self, forKey: .stuhlgangPct),
+      beidesPct: try c.decode(Int.self, forKey: .beidesPct),
+      stoffwindelPct: try c.decode(Int.self, forKey: .stoffwindelPct),
+      toepfchenPct: try c.decodeIfPresent(Int.self, forKey: .toepfchenPct) ?? 0)
+  }
+}
+
+/// Letzter Eintrag (Typ + Zeitpunkt) oder „keiner“. Ein Eintrag ist entweder
+/// Stoffwindel oder Töpfchen, nie beides.
 struct LastEntry: Equatable, Codable {
   var type: WickelType?
   var time: Date?
   var stoffwindel = false
+  var toepfchen = false
+
+  enum CodingKeys: String, CodingKey {
+    case type, time, stoffwindel, toepfchen
+  }
 
   var isEmpty: Bool { type == nil }
+}
+
+extension LastEntry {
+  /// Wie bei `PeriodStats`: ein älterer abgelegter Stand ohne `toepfchen`
+  /// bleibt lesbar.
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(
+      type: try c.decodeIfPresent(WickelType.self, forKey: .type),
+      time: try c.decodeIfPresent(Date.self, forKey: .time),
+      stoffwindel: try c.decodeIfPresent(Bool.self, forKey: .stoffwindel) ?? false,
+      toepfchen: try c.decodeIfPresent(Bool.self, forKey: .toepfchen) ?? false)
+  }
 }
 
 /// Vollständige Statistik-Antwort (`action=stats`): Zeiträume heute / Woche /

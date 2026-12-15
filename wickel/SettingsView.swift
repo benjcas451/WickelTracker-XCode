@@ -21,6 +21,7 @@ struct SettingsView: View {
   @State private var infoText: String?
   @State private var restoreBestaetigen = false
   @State private var stoffwindelEnabled = AppSettings.stoffwindelEnabled
+  @State private var toepfchenEnabled = AppSettings.toepfchenEnabled
   @State private var exportDokument: BackupDokument?
   @State private var zeigeImport = false
   private let certSource = CertSource()
@@ -292,6 +293,22 @@ struct SettingsView: View {
       .tint(Mh.primary)
       .padding(.vertical, Mh.abstand2)
       .onChange(of: stoffwindelEnabled) { neu in AppSettings.stoffwindelEnabled = neu }
+      Toggle(isOn: $toepfchenEnabled) {
+        HStack(alignment: .top, spacing: Mh.abstand3) {
+          MhSymbol("MhPotty").foregroundStyle(Mh.textSecondary).padding(.top, 1)
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Töpfchen-Funktion")
+              .font(.custom(MhSchrift.medium, size: 16, relativeTo: .body))
+              .foregroundStyle(Mh.textStrong)
+            Text("Zeigt beim Eintragen eine Umschaltfläche für das Töpfchen")
+              .mhText(.small).foregroundStyle(Mh.textSecondary)
+          }
+        }
+      }
+      .tint(Mh.primary)
+      .padding(.vertical, Mh.abstand2)
+      .accessibilityIdentifier("toepfchen-funktion")
+      .onChange(of: toepfchenEnabled) { neu in AppSettings.toepfchenEnabled = neu }
     }
   }
 
@@ -507,8 +524,10 @@ extension SettingsView {
     Endpunkte:
 
     • POST <Basis-URL>api.php?action=wickeln
-      Neuen Eintrag anlegen, Body: {"typ": "urin", "stoffwindel": false}
+      Neuen Eintrag anlegen, Body: {"typ": "urin", "stoffwindel": false, "toepfchen": false}
       Erlaubte Typen: urin, stuhlgang, beides
+      Ein Eintrag ist entweder Stoffwindel oder Töpfchen: beides zugleich
+      lehnt der Server ab. "toepfchen" darf fehlen (dann nein).
       Antwort: {"ok": true, "id": 42, "typ": "urin", "zeit": "14:30"}
 
     • GET <Basis-URL>api.php?action=last
@@ -519,7 +538,8 @@ extension SettingsView {
 
     • GET <Basis-URL>api.php?action=stats
       Statistik je Zeitraum (today, week, threeWeeks, month) mit total und
-      Prozentanteilen je Typ, plus "last": {"type": "...", "time": ISO8601}
+      Prozentanteilen je Typ sowie stoffwindelPct und toepfchenPct, plus
+      "last": {"type": "...", "time": ISO8601, "stoffwindel": false, "toepfchen": false}
 
     • POST <Basis-URL>api.php?action=undo_last
       Letzten Eintrag löschen: {"ok": true, "removed": 42}
@@ -556,6 +576,9 @@ extension SettingsView {
 
     • stoffwindel
       INTEGER (0/1): Eintrag war eine Stoffwindel
+
+    • toepfchen
+      INTEGER (0/1): Eintrag war auf dem Töpfchen (nie zugleich Stoffwindel)
 
     Die Statistik (heute / 7 Tage / 3 Wochen / 30 Tage) wird lokal aus diesen \
     Einträgen berechnet – mit denselben Prozentwerten wie die Server-API.

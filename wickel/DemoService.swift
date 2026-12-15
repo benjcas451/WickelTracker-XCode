@@ -9,13 +9,15 @@ struct EntryRow {
   let type: String
   let time: String
   let stoffwindel: Int
+  let toepfchen: Int
 }
 
 /// Lokaler Modus: nutzt exakt die SQLite-Datenbank weiter, die schon die
 /// Flutter-App (sqflite) angelegt hat – gleicher Dateiname im Documents-
-/// Ordner, gleiches Schema, gleiche Version (PRAGMA user_version = 2,
-/// inklusive Upgrade-Pfad von v1). Bestehende Daten werden beim Umstieg
-/// dadurch nahtlos übernommen.
+/// Ordner, gleiches Schema bis Version 2 (inklusive Upgrade-Pfad von v1).
+/// Bestehende Daten werden beim Umstieg dadurch nahtlos übernommen.
+/// Version 3 ergänzt die Spalte `toepfchen`; vorhandene Einträge bleiben
+/// erhalten und gelten als „kein Töpfchen“.
 ///
 /// `@unchecked Sendable`: Das einzige veränderliche Feld (`db`) wird
 /// ausschließlich auf der seriellen `queue` gelesen und geschrieben – der
@@ -28,16 +30,23 @@ final class DemoService: WickelService, @unchecked Sendable {
 
   private var db: OpaquePointer?
   private let queue = DispatchQueue(label: "org.dwarftsch.wickel.demo-db")
+  private let datei: URL
 
-  private init() {}
+  /// Die App benutzt `shared`. Eine andere Datei ist für Tests gedacht, die
+  /// eine Datenbank im alten Schema oder einen leeren Bestand brauchen.
+  init(datei: URL? = nil) {
+    self.datei =
+      datei
+      ?? FileManager.default
+      .urls(for: .documentDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("wickel_demo.db")
+  }
 
   // MARK: - Öffnen & Schema
 
   private func datenbank() throws -> OpaquePointer {
     if let db { return db }
-    let pfad = FileManager.default
-      .urls(for: .documentDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("wickel_demo.db").path
+    let pfad = datei.path
 
     var handle: OpaquePointer?
     guard sqlite3_open(pfad, &handle) == SQLITE_OK, let handle else {
@@ -48,7 +57,11 @@ final class DemoService: WickelService, @unchecked Sendable {
     return handle
   }
 
-  /// Identisch zur sqflite-Migration der Flutter-App (Version 1 -> 2).
+  /// Aktuelle Schema-Version der lokalen Datenbank.
+  private static let schemaVersion = 3
+
+  /// Bis Version 2 identisch zur sqflite-Migration der Flutter-App
+  /// (1 -> 2: Spalte `stoffwindel`); 2 -> 3 ergänzt `toepfchen`.
   private func migrieren(_ db: OpaquePointer) throws {
     let version = skalarInt(db, "PRAGMA user_version") ?? 0
     if version == 0 {
@@ -59,14 +72,20 @@ final class DemoService: WickelService, @unchecked Sendable {
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           type TEXT NOT NULL,
           time TEXT NOT NULL,
-          stoffwindel INTEGER NOT NULL DEFAULT 0
+          stoffwindel INTEGER NOT NULL DEFAULT 0,
+          toepfchen INTEGER NOT NULL DEFAULT 0
         )
         """)
-    } else if version < 2 {
-      try ausfuehren(db, "ALTER TABLE entries ADD COLUMN stoffwindel INTEGER NOT NULL DEFAULT 0")
+    } else {
+      if version < 2 {
+        try ausfuehren(db, "ALTER TABLE entries ADD COLUMN stoffwindel INTEGER NOT NULL DEFAULT 0")
+      }
+      if version < 3 {
+        try ausfuehren(db, "ALTER TABLE entries ADD COLUMN toepfchen INTEGER NOT NULL DEFAULT 0")
+      }
     }
-    if version < 2 {
-      try ausfuehren(db, "PRAGMA user_version = 2")
+    if version < Self.schemaVersion {
+      try ausfuehren(db, "PRAGMA user_version = \(Self.schemaVersion)")
     }
   }
 
@@ -87,7 +106,8 @@ final class DemoService: WickelService, @unchecked Sendable {
         stats.last = LastEntry(
           type: WickelType.fromApi(row.type),
           time: IsoZeit.parse(row.time),
-          stoffwindel: row.stoffwindel == 1)
+          stoffwindel: row.stoffwindel == 1,
+          toepfchen: row.toepfchen == 1)
       }
       return stats
     }
@@ -103,8 +123,10 @@ final class DemoService: WickelService, @unchecked Sendable {
     var stuhl = 0
     var beides = 0
     var sw = 0
+    var tp = 0
     for row in rows {
       if row.stoffwindel == 1 { sw += 1 }
+      if row.toepfchen == 1 { tp += 1 }
       switch WickelType.fromApi(row.type) {
       case .urin: urin += 1
       case .stuhlgang: stuhl += 1
@@ -117,14 +139,23 @@ final class DemoService: WickelService, @unchecked Sendable {
       urinPct: pct(urin),
       stuhlgangPct: pct(stuhl),
       beidesPct: pct(beides),
-      stoffwindelPct: pct(sw))
+      stoffwindelPct: pct(sw),
+      toepfchenPct: pct(tp))
   }
 
-  func addEntry(type: WickelType, stoffwindel: Bool, time: Date?) async throws {
+  /// Wie der Server: Ein Eintrag mit Stoffwindel und Töpfchen zugleich wird
+  /// abgelehnt, es wird nichts angelegt.
+  func addEntry(type: WickelType, stoffwindel: Bool, toepfchen: Bool, time: Date?) async throws {
+    guard !(stoffwindel && toepfchen) else {
+      throw ServiceError(message: Eintragsmerkmal.fehlerBeides)
+    }
     try await auf { db in
       try self.ausfuehren(
-        db, "INSERT INTO entries(type, time, stoffwindel) VALUES(?,?,?)",
-        parameter: [type.apiValue, IsoZeit.dbString(from: time ?? Date()), stoffwindel ? 1 : 0])
+        db, "INSERT INTO entries(type, time, stoffwindel, toepfchen) VALUES(?,?,?,?)",
+        parameter: [
+          type.apiValue, IsoZeit.dbString(from: time ?? Date()), stoffwindel ? 1 : 0,
+          toepfchen ? 1 : 0,
+        ])
     }
   }
 
@@ -157,8 +188,8 @@ final class DemoService: WickelService, @unchecked Sendable {
         try self.ausfuehren(db, "DELETE FROM entries")
         for row in rows {
           try self.ausfuehren(
-            db, "INSERT INTO entries(id, type, time, stoffwindel) VALUES(?,?,?,?)",
-            parameter: [row.id, row.type, row.time, row.stoffwindel])
+            db, "INSERT INTO entries(id, type, time, stoffwindel, toepfchen) VALUES(?,?,?,?,?)",
+            parameter: [row.id, row.type, row.time, row.stoffwindel, row.toepfchen])
         }
         try self.ausfuehren(db, "COMMIT")
       } catch {
@@ -229,7 +260,8 @@ final class DemoService: WickelService, @unchecked Sendable {
           id: zahl("id") ?? 0,
           type: text("type") ?? "",
           time: text("time") ?? "",
-          stoffwindel: Int(zahl("stoffwindel") ?? 0)))
+          stoffwindel: Int(zahl("stoffwindel") ?? 0),
+          toepfchen: Int(zahl("toepfchen") ?? 0)))
     }
     return ergebnis
   }

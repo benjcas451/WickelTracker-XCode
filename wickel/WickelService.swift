@@ -23,7 +23,8 @@ protocol WickelService: Sendable {
   /// Neuen Wickel-Eintrag anlegen. `time` setzt den Zeitpunkt abweichend von
   /// „jetzt“ — für Einträge, die die Watch offline erfasst hat. Die Server-API
   /// kennt dafür keinen Parameter und stempelt selbst.
-  func addEntry(type: WickelType, stoffwindel: Bool, time: Date?) async throws
+  /// Ein Eintrag ist entweder Stoffwindel oder Töpfchen, nie beides.
+  func addEntry(type: WickelType, stoffwindel: Bool, toepfchen: Bool, time: Date?) async throws
 
   /// Letzten Eintrag rückgängig machen.
   /// Liefert true, wenn etwas entfernt wurde, false wenn es keinen gab.

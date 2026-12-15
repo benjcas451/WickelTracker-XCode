@@ -41,6 +41,78 @@ final class ScreenshotTests: XCTestCase {
     mitStoffwindel.terminate()
   }
 
+  /// „Töpfchen“ neben „Stoffwindel“: beide Funktionen an, die Flächen
+  /// stellen sich gegenseitig zurück, ein Eintrag mit Töpfchen, die
+  /// Statistikzeile und der Schalter in den Einstellungen.
+  @MainActor
+  func testToepfchen() throws {
+    let app = starte(stoffwindel: true, toepfchen: true)
+    let stoffwindel = app.switches["schalter-stoffwindel"]
+    let toepfchen = app.switches["schalter-toepfchen"]
+    guard toepfchen.waitForExistence(timeout: 10), stoffwindel.exists else {
+      XCTFail("Umschaltflächen „Stoffwindel“ und „Töpfchen“ nicht gefunden")
+      app.terminate()
+      return
+    }
+    foto(app, "50-toepfchen-start")
+    XCTAssertEqual(stoffwindel.value as? String, "0")
+    XCTAssertEqual(toepfchen.value as? String, "0")
+
+    schalte(stoffwindel)
+    XCTAssertEqual(stoffwindel.value as? String, "1")
+    schalte(toepfchen)
+    XCTAssertEqual(toepfchen.value as? String, "1")
+    XCTAssertEqual(stoffwindel.value as? String, "0", "Töpfchen „Ja“ stellt Stoffwindel auf „Nein“")
+    foto(app, "51-toepfchen-ja", warte: 1)
+
+    let urin = app.buttons["eintrag-urin"]
+    if urin.waitForExistence(timeout: 5) {
+      urin.tap()
+      foto(app, "52-toepfchen-eingetragen", warte: 1)
+      XCTAssertEqual(toepfchen.value as? String, "1", "„Ja“ bleibt nach dem Eintragen stehen")
+    }
+    app.swipeUp()
+    foto(app, "53-toepfchen-statistik")
+
+    app.swipeDown()
+    schalte(stoffwindel)
+    XCTAssertEqual(stoffwindel.value as? String, "1")
+    XCTAssertEqual(toepfchen.value as? String, "0", "Stoffwindel „Ja“ stellt Töpfchen auf „Nein“")
+    schalte(stoffwindel)
+    XCTAssertEqual(stoffwindel.value as? String, "0", "beide dürfen auf „Nein“ stehen")
+    XCTAssertEqual(toepfchen.value as? String, "0")
+    app.terminate()
+
+    let mitEinstellungen = starte(stoffwindel: true, toepfchen: true)
+    let einstellungen = mitEinstellungen.buttons["einstellungen"]
+    if einstellungen.waitForExistence(timeout: 10) {
+      einstellungen.tap()
+      let funktion = mitEinstellungen.switches["toepfchen-funktion"]
+      if funktion.waitForExistence(timeout: 5) {
+        holeInsBild(funktion, in: mitEinstellungen)
+        XCTAssertEqual(funktion.value as? String, "1")
+        foto(mitEinstellungen, "54-toepfchen-einstellungen", warte: 1)
+      } else {
+        XCTFail("Schalter „Töpfchen-Funktion“ nicht gefunden")
+      }
+    }
+    mitEinstellungen.terminate()
+
+    // Nur Töpfchen: Die Stoffwindel-Fläche fehlt.
+    let nurToepfchen = starte(stoffwindel: false, toepfchen: true)
+    XCTAssertTrue(nurToepfchen.switches["schalter-toepfchen"].waitForExistence(timeout: 10))
+    XCTAssertFalse(nurToepfchen.switches["schalter-stoffwindel"].exists)
+    foto(nurToepfchen, "55-nur-toepfchen", warte: 1)
+    nurToepfchen.terminate()
+  }
+
+  /// Tippt auf den Schalter am rechten Rand der Zeile. Ein Tipp in die Mitte
+  /// der Zeile träfe nur die Beschriftung und schaltete nicht um.
+  @MainActor
+  private func schalte(_ schalter: XCUIElement) {
+    schalter.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+  }
+
   /// Ansicht „Verlauf“: alle vier Zeiträume mit den mitgelieferten
   /// Beispieldaten, dazu Hinweis beim Antippen, Tabelle und die Zustände
   /// leer, anderes Format, ohne Verbindung und Fehler.
@@ -215,7 +287,9 @@ final class ScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  private func starte(stoffwindel: Bool, umgebung: [String: String] = [:]) -> XCUIApplication {
+  private func starte(
+    stoffwindel: Bool, toepfchen: Bool = false, umgebung: [String: String] = [:]
+  ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments += [
       "-MhBildschirmfotos", "1",
@@ -224,6 +298,7 @@ final class ScreenshotTests: XCTestCase {
       "-AppleLocale", "de_DE",
       "-data_source_mode", "demo",
       "-stoffwindel_enabled", stoffwindel ? "YES" : "NO",
+      "-toepfchen_enabled", toepfchen ? "YES" : "NO",
     ]
     for (name, wert) in umgebung { app.launchEnvironment[name] = wert }
     app.launch()

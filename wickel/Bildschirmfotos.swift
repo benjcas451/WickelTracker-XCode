@@ -71,7 +71,10 @@
             id: Int64(nummer + 1),
             type: muster[nummer % muster.count],
             time: IsoZeit.dbString(from: zeit),
-            stoffwindel: nummer % 3 == 0 ? 1 : 0))
+            // Nie beides: Stoffwindel bei jedem dritten, Töpfchen bei jedem
+            // sechsten Eintrag (versetzt).
+            stoffwindel: nummer % 3 == 0 ? 1 : 0,
+            toepfchen: nummer % 6 == 4 ? 1 : 0))
         zeit = zeit.addingTimeInterval(-(3 * 3_600 + 10 * 60 + Double(nummer % 5) * 600))
         nummer += 1
       }
