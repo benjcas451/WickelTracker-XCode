@@ -11,8 +11,24 @@ final class HomeViewModel: ObservableObject {
   /// Stoffwindel-Funktion in den Einstellungen aktiviert?
   @Published var stoffwindelEnabled = AppSettings.stoffwindelEnabled
 
-  /// Umschaltfläche: nächster Eintrag ist eine Stoffwindel.
-  @Published var stoffwindelActive = false
+  /// Töpfchen-Funktion in den Einstellungen aktiviert?
+  @Published var toepfchenEnabled = AppSettings.toepfchenEnabled
+
+  /// Stand der Umschaltflächen „Stoffwindel“ und „Töpfchen“. Nie beide auf
+  /// „Ja“; ein „Ja“ bleibt nach dem Eintragen stehen.
+  @Published private(set) var merkmal = Merkmalwahl()
+
+  /// Umschaltfläche: die folgenden Einträge sind Stoffwindeln.
+  var stoffwindelActive: Bool {
+    get { merkmal.stoffwindel }
+    set { merkmal = merkmal.mitStoffwindel(newValue) }
+  }
+
+  /// Umschaltfläche: die folgenden Einträge waren auf dem Töpfchen.
+  var toepfchenActive: Bool {
+    get { merkmal.toepfchen }
+    set { merkmal = merkmal.mitToepfchen(newValue) }
+  }
 
   /// Meldungen, die bestätigt werden müssen (Fehler, abgelehnte Einträge).
   @Published var meldung: String?
@@ -65,6 +81,7 @@ final class HomeViewModel: ObservableObject {
     OfflineStatus.shared.zuruecksetzen()
     service = createConfiguredWickelService(offlineFaehig: true)
     stoffwindelEnabled = AppSettings.stoffwindelEnabled
+    toepfchenEnabled = AppSettings.toepfchenEnabled
     aktualisieren()
     // Liegengebliebene Watch-Einträge mit der (neuen) Quelle verarbeiten.
     WatchBridge.shared.verarbeitePending()
@@ -82,7 +99,9 @@ final class HomeViewModel: ObservableObject {
         stats = neu
         laedt = false
         // Watch mit dem frischen Stand versorgen (fehlertolerant).
-        WatchBridge.shared.pushSnapshot(stats: neu, stoffwindelEnabled: stoffwindelEnabled)
+        WatchBridge.shared.pushSnapshot(
+          stats: neu, stoffwindelEnabled: stoffwindelEnabled,
+          toepfchenEnabled: toepfchenEnabled)
       } catch {
         fehler = error.localizedDescription
         laedt = false
@@ -91,10 +110,12 @@ final class HomeViewModel: ObservableObject {
   }
 
   func anlegen(_ type: WickelType) {
-    let sw = stoffwindelEnabled && stoffwindelActive
+    let eintrag = merkmal.fuerEintrag(
+      stoffwindelFunktion: stoffwindelEnabled, toepfchenFunktion: toepfchenEnabled)
     fuehreAus { [self] in
-      try await service.addEntry(type: type, stoffwindel: sw, time: nil)
-      rueckmeldung = Rueckmeldung("\(type.label) eingetragen\(sw ? " · Stoffwindel" : "")")
+      try await service.addEntry(
+        type: type, stoffwindel: eintrag.stoffwindel, toepfchen: eintrag.toepfchen, time: nil)
+      rueckmeldung = Rueckmeldung("\(type.label) eingetragen\(eintrag.zusatz)")
     }
   }
 

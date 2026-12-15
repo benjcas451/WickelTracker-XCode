@@ -8,9 +8,27 @@ import Network
 struct Warteeintrag: Codable, Equatable {
   let type: WickelType
   let stoffwindel: Bool
+  let toepfchen: Bool
   /// Zeitpunkt der Erfassung, nicht des Hochladens – sonst bekäme der Eintrag
   /// beim Nachholen die falsche Uhrzeit.
   let time: Date
+
+  enum CodingKeys: String, CodingKey {
+    case type, stoffwindel, toepfchen, time
+  }
+}
+
+extension Warteeintrag {
+  /// Eine Warteschlange aus einer Version ohne Töpfchen bleibt lesbar – sonst
+  /// gingen beim Update die noch nicht übertragenen Einträge verloren.
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(
+      type: try c.decode(WickelType.self, forKey: .type),
+      stoffwindel: try c.decode(Bool.self, forKey: .stoffwindel),
+      toepfchen: try c.decodeIfPresent(Bool.self, forKey: .toepfchen) ?? false,
+      time: try c.decode(Date.self, forKey: .time))
+  }
 }
 
 /// Die geordnete Liste der offenen Einträge eines Zugangs.
@@ -65,7 +83,8 @@ struct Warteschlange: Codable, Equatable {
       werte.last.time.map({ neuester.time > $0 }) ?? true
     {
       werte.last = LastEntry(
-        type: neuester.type, time: neuester.time, stoffwindel: neuester.stoffwindel)
+        type: neuester.type, time: neuester.time, stoffwindel: neuester.stoffwindel,
+        toepfchen: neuester.toepfchen)
     }
     return werte
   }
@@ -200,20 +219,22 @@ final class OfflineService: WickelService {
     }
   }
 
-  func addEntry(type: WickelType, stoffwindel: Bool, time: Date?) async throws {
-    let zeit = time ?? Date()
+  func addEntry(type: WickelType, stoffwindel: Bool, toepfchen: Bool, time: Date?) async throws {
+    let eintrag = Warteeintrag(
+      type: type, stoffwindel: stoffwindel, toepfchen: toepfchen, time: time ?? Date())
     // Reihenfolge wahren: Steht schon etwas an, gehört auch das Neue hinten
     // dran, statt es am Stau vorbeizuschicken.
     guard aktuelleWarteschlange.istLeer else {
-      reiheEin(type: type, stoffwindel: stoffwindel, time: zeit)
+      reiheEin(eintrag)
       return
     }
     do {
-      try await innen.addEntry(type: type, stoffwindel: stoffwindel, time: time)
+      try await innen.addEntry(
+        type: type, stoffwindel: stoffwindel, toepfchen: toepfchen, time: time)
       await online()
     } catch let fehler as ServiceError where fehler.netzfehler == .nieGesendet {
       await offline(fehler.message)
-      reiheEin(type: type, stoffwindel: stoffwindel, time: zeit)
+      reiheEin(eintrag)
     }
   }
 
@@ -246,7 +267,8 @@ final class OfflineService: WickelService {
     while let naechster = aktuelleWarteschlange.eintraege.first {
       do {
         try await innen.addEntry(
-          type: naechster.type, stoffwindel: naechster.stoffwindel, time: naechster.time)
+          type: naechster.type, stoffwindel: naechster.stoffwindel,
+          toepfchen: naechster.toepfchen, time: naechster.time)
         schreibeWarteschlange { $0.entferneErsten() }
       } catch let fehler as ServiceError where fehler.netzfehler != nil {
         await offline(fehler.message)
@@ -266,10 +288,8 @@ final class OfflineService: WickelService {
     sperre.withLock { warteschlange }
   }
 
-  private func reiheEin(type: WickelType, stoffwindel: Bool, time: Date) {
-    schreibeWarteschlange {
-      $0.lege(Warteeintrag(type: type, stoffwindel: stoffwindel, time: time))
-    }
+  private func reiheEin(_ eintrag: Warteeintrag) {
+    schreibeWarteschlange { $0.lege(eintrag) }
   }
 
   private func schreibeWarteschlange(_ aenderung: (inout Warteschlange) -> Void) {

@@ -24,16 +24,18 @@ final class ApiService: NSObject, WickelService {
   // lazy wäre bei parallelen Erst-Requests nicht threadsicher.
   nonisolated(unsafe) private var session: URLSession!
 
+  /// `konfiguration` ist nur für Tests gedacht (nachgestellter Server).
   init(
     baseURL: String, certSource: CertSource? = nil, apiKey: String? = nil,
-    cfToken: CloudflareServiceToken? = nil
+    cfToken: CloudflareServiceToken? = nil,
+    konfiguration: URLSessionConfiguration = .ephemeral
   ) {
     self.baseURL = baseURL
     self.certSource = certSource
     self.apiKey = apiKey
     self.cfToken = cfToken
     super.init()
-    let configuration = URLSessionConfiguration.ephemeral
+    let configuration = konfiguration
     configuration.timeoutIntervalForRequest = 20
     session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
   }
@@ -44,10 +46,13 @@ final class ApiService: NSObject, WickelService {
     let data = try await send("GET", action: "stats")
     func periode(_ key: String) -> PeriodStats {
       guard let json = data[key] as? [String: Any] else { return .leer }
+      // Fehlende Felder zählen als 0 – ein Server ohne Töpfchen nennt
+      // `toepfchenPct` gar nicht.
       func v(_ k: String) -> Int { json[k] as? Int ?? 0 }
       return PeriodStats(
         total: v("total"), urinPct: v("urin"), stuhlgangPct: v("stuhlgang"),
-        beidesPct: v("beides"), stoffwindelPct: v("stoffwindelPct"))
+        beidesPct: v("beides"), stoffwindelPct: v("stoffwindelPct"),
+        toepfchenPct: v("toepfchenPct"))
     }
     var stats = WickelStats(
       today: periode("today"), week: periode("week"),
@@ -56,7 +61,8 @@ final class ApiService: NSObject, WickelService {
       stats.last = LastEntry(
         type: WickelType.fromApi(typ),
         time: (last["time"] as? String).flatMap(IsoZeit.parse),
-        stoffwindel: last["stoffwindel"] as? Bool ?? false)
+        stoffwindel: last["stoffwindel"] as? Bool ?? false,
+        toepfchen: last["toepfchen"] as? Bool ?? false)
     }
     return stats
   }
@@ -65,10 +71,14 @@ final class ApiService: NSObject, WickelService {
   /// die Spalte `time` hat serverseitig `DEFAULT CURRENT_TIMESTAMP`. Ein von
   /// der Watch offline erfasster Eintrag landet in den Server-Modi also mit
   /// dem Zeitpunkt der Übertragung, nicht dem der Erfassung.
-  func addEntry(type: WickelType, stoffwindel: Bool, time: Date?) async throws {
-    _ = try await send(
-      "POST", action: "wickeln",
-      body: ["typ": type.apiValue, "stoffwindel": stoffwindel])
+  ///
+  /// `toepfchen` steht nur im Körper, wenn der Eintrag ein Töpfchen-Eintrag
+  /// ist; fehlt das Feld, gilt für den Server „nein“. Ohne Töpfchen sieht die
+  /// Anfrage damit aus wie vor der Erweiterung.
+  func addEntry(type: WickelType, stoffwindel: Bool, toepfchen: Bool, time: Date?) async throws {
+    var koerper: [String: Any] = ["typ": type.apiValue, "stoffwindel": stoffwindel]
+    if toepfchen { koerper["toepfchen"] = true }
+    _ = try await send("POST", action: "wickeln", body: koerper)
   }
 
   @discardableResult

@@ -30,6 +30,7 @@ struct DirectSnapshot {
   let lastType: WickelType?
   let lastTime: Date?
   let lastStoffwindel: Bool
+  let lastToepfchen: Bool
   let todayTotal: Int
 
   /// Liest die Antwort von `?action=stats`; Aufbau wie `WickelStats.fromJson`
@@ -39,6 +40,8 @@ struct DirectSnapshot {
     lastType = (last?["type"] as? String).flatMap { WickelType(rawValue: $0.lowercased()) }
     lastTime = (last?["time"] as? String).flatMap(DirectSnapshot.parseDate)
     lastStoffwindel = last?["stoffwindel"] as? Bool ?? false
+    // Fehlt bei einem Server ohne Töpfchen.
+    lastToepfchen = last?["toepfchen"] as? Bool ?? false
     todayTotal = (json["today"] as? [String: Any])?["total"] as? Int ?? 0
   }
 
@@ -113,10 +116,13 @@ final class DirectApi: NSObject, Sendable {
   /// Legt einen Eintrag an. Einen Zeit-Parameter kennt `?action=wickeln`
   /// nicht (`time DEFAULT CURRENT_TIMESTAMP`) — es zählt der Zeitpunkt der
   /// Übertragung, genau wie beim Weg über das iPhone.
-  func addEntry(type: WickelType, stoffwindel: Bool) async throws {
-    _ = try await send(
-      "POST", action: "wickeln",
-      body: ["typ": type.rawValue, "stoffwindel": stoffwindel])
+  ///
+  /// `toepfchen` steht nur im Körper, wenn der Eintrag ein Töpfchen-Eintrag
+  /// ist (fehlt = nein), genau wie in der iPhone-App.
+  func addEntry(type: WickelType, stoffwindel: Bool, toepfchen: Bool) async throws {
+    var body: [String: Any] = ["typ": type.rawValue, "stoffwindel": stoffwindel]
+    if toepfchen { body["toepfchen"] = true }
+    _ = try await send("POST", action: "wickeln", body: body)
   }
 
   /// Aktueller Stand (letzter Eintrag + Anzahl von heute).

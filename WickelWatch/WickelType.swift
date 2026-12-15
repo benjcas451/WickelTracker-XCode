@@ -11,7 +11,8 @@ enum WickelType: String, CaseIterable, Identifiable {
   case stuhlgang
   case beides
 
-  /// Kennfarbe der Stoffwindel-Funktion (Rolle link bzw. onTint, Minze 300).
+  /// Kennfarbe der Stoffwindel- und der Töpfchen-Funktion (Rolle link bzw.
+  /// onTint, Minze 300).
   static let stoffwindelColor = Mh.link
 
   /// Akzent für Status/Verbindung (Rolle link).
@@ -48,5 +49,32 @@ enum WickelType: String, CaseIterable, Identifiable {
     case .stuhlgang: return Mh.data3
     case .beides: return Mh.data1
     }
+  }
+}
+
+/// Stand der beiden Schalter „Stoffwindel“ und „Töpfchen“ – Spiegel von
+/// `Merkmalwahl` der iPhone-App (wickel/Merkmal.swift, dort getestet).
+///
+/// Ein Eintrag ist entweder Stoffwindel oder Töpfchen, nie beides: „Ja“ bei
+/// dem einen stellt das andere auf „Nein“. Beide dürfen auf „Nein“ stehen.
+struct Merkmalwahl: Equatable {
+
+  private(set) var stoffwindel = false
+  private(set) var toepfchen = false
+
+  init() {}
+
+  func mitStoffwindel(_ ja: Bool) -> Merkmalwahl {
+    var neu = self
+    neu.stoffwindel = ja
+    if ja { neu.toepfchen = false }
+    return neu
+  }
+
+  func mitToepfchen(_ ja: Bool) -> Merkmalwahl {
+    var neu = self
+    neu.toepfchen = ja
+    if ja { neu.stoffwindel = false }
+    return neu
   }
 }

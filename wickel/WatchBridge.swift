@@ -19,7 +19,8 @@ extension Notification.Name {
 ///
 /// Gegenrichtung: `pushSnapshot` spiegelt den letzten Eintrag und die Anzahl
 /// von heute per `updateApplicationContext` auf die Watch — Payload-Format
-/// identisch zur Flutter-App, die installierte Watch-App läuft nahtlos weiter.
+/// wie in der Flutter-App, nur ergänzt (Töpfchen); eine ältere Watch-App läuft
+/// nahtlos weiter.
 ///
 /// `getConnection` (Direktbetrieb der Watch) wird direkt aus den Einstellungen
 /// beantwortet — anders als früher ist dafür keine laufende UI nötig.
@@ -65,30 +66,43 @@ final class WatchBridge: NSObject, @unchecked Sendable {
 
   /// Schickt den aktuellen Stand an die Watch. `updateApplicationContext`
   /// überschreibt den vorherigen Stand — es zählt immer nur der neueste.
-  func pushSnapshot(stats: WickelStats, stoffwindelEnabled: Bool) {
+  func pushSnapshot(stats: WickelStats, stoffwindelEnabled: Bool, toepfchenEnabled: Bool) {
     let session = WCSession.default
     guard WCSession.isSupported(), session.activationState == .activated,
       session.isPaired, session.isWatchAppInstalled
     else { return }
 
+    do {
+      try session.updateApplicationContext(
+        Self.kontext(
+          stats: stats, stoffwindelEnabled: stoffwindelEnabled,
+          toepfchenEnabled: toepfchenEnabled))
+    } catch {
+      NSLog("WatchBridge: Stand konnte nicht übertragen werden: \(error)")
+    }
+  }
+
+  /// Der Stand, wie er an die Uhr geht. Eine ältere Watch-App ignoriert die
+  /// beiden Töpfchen-Felder und läuft unverändert weiter.
+  static func kontext(
+    stats: WickelStats, stoffwindelEnabled: Bool, toepfchenEnabled: Bool, jetzt: Date = Date()
+  ) -> [String: Any] {
     var context: [String: Any] = [
       "v": 1,
       "todayTotal": stats.today.total,
       "stoffwindelEnabled": stoffwindelEnabled,
-      "updatedAt": Int(Date().timeIntervalSince1970 * 1000),
+      "toepfchenEnabled": toepfchenEnabled,
+      "updatedAt": Int(jetzt.timeIntervalSince1970 * 1000),
     ]
     if let type = stats.last.type {
       context["lastType"] = type.apiValue
       context["lastStoffwindel"] = stats.last.stoffwindel
+      context["lastToepfchen"] = stats.last.toepfchen
       if let time = stats.last.time {
         context["lastTime"] = IsoZeit.fractional.string(from: time)
       }
     }
-    do {
-      try session.updateApplicationContext(context)
-    } catch {
-      NSLog("WatchBridge: Stand konnte nicht übertragen werden: \(error)")
-    }
+    return context
   }
 
   // MARK: - Warteschlange verarbeiten
@@ -123,6 +137,8 @@ final class WatchBridge: NSObject, @unchecked Sendable {
           try await service.addEntry(
             type: WickelType.fromApi(typ),
             stoffwindel: eintrag["stoffwindel"] as? Bool ?? false,
+            // Fehlt bei Einträgen, die vor dem Update eingegangen sind.
+            toepfchen: eintrag["toepfchen"] as? Bool ?? false,
             time: IsoZeit.parse(zeitText))
           self.store.sync { self.removePending(ids: [id]) }
           uebernommen += 1
@@ -167,18 +183,10 @@ final class WatchBridge: NSObject, @unchecked Sendable {
   /// Nimmt eine eingehende Nachricht entgegen. Rückgabe: true, wenn daraus ein
   /// neuer Eintrag entstanden ist.
   private func enqueue(_ payload: [String: Any]) -> Bool {
-    guard payload["action"] as? String == "add",
-      let id = payload["id"] as? String, !id.isEmpty,
-      let type = payload["type"] as? String, WickelType(rawValue: type) != nil,
-      let time = payload["time"] as? String, !time.isEmpty
-    else {
+    guard let entry = Self.eintrag(aus: payload), let id = entry["id"] as? String else {
       NSLog("WatchBridge: unbrauchbare Nachricht verworfen.")
       return false
     }
-
-    // Ältere Watch-Versionen kennen das Feld nicht — dann gilt "keine
-    // Stoffwindel", wie bisher.
-    let stoffwindel = payload["stoffwindel"] as? Bool ?? false
 
     return store.sync {
       let pending = pendingEntries()
@@ -186,12 +194,27 @@ final class WatchBridge: NSObject, @unchecked Sendable {
       guard !pending.contains(where: { $0["id"] as? String == id }),
         !appliedIds().contains(id)
       else { return false }
-      let entry: [String: Any] = [
-        "id": id, "type": type, "time": time, "stoffwindel": stoffwindel,
-      ]
       defaults.set(pending + [entry], forKey: Self.pendingKey)
       return true
     }
+  }
+
+  /// Liest eine „add“-Nachricht der Uhr in die Form der Warteschlange; nil,
+  /// wenn sie unvollständig ist.
+  static func eintrag(aus payload: [String: Any]) -> [String: Any]? {
+    guard payload["action"] as? String == "add",
+      let id = payload["id"] as? String, !id.isEmpty,
+      let type = payload["type"] as? String, WickelType(rawValue: type) != nil,
+      let time = payload["time"] as? String, !time.isEmpty
+    else { return nil }
+
+    // Ältere Watch-Versionen kennen die Felder nicht — dann gilt „keine
+    // Stoffwindel“ bzw. „kein Töpfchen“, wie bisher.
+    return [
+      "id": id, "type": type, "time": time,
+      "stoffwindel": payload["stoffwindel"] as? Bool ?? false,
+      "toepfchen": payload["toepfchen"] as? Bool ?? false,
+    ]
   }
 
   // MARK: - getConnection

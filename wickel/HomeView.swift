@@ -142,8 +142,22 @@ struct HomeView: View {
     } else if let fehler = model.fehler {
       FehlerAnsicht(meldung: fehler) { model.aktualisieren() }
     } else {
-      if model.stoffwindelEnabled {
-        stoffwindelSchalter
+      // Sind beide Funktionen an, stehen beide Flächen untereinander; „Ja“
+      // bei der einen stellt die andere auf „Nein“ (HomeViewModel.merkmal).
+      if model.stoffwindelEnabled || model.toepfchenEnabled {
+        VStack(spacing: 0) {
+          if model.stoffwindelEnabled {
+            merkmalSchalter(
+              "Stoffwindel", symbol: "MhDiaper", kennung: "schalter-stoffwindel",
+              an: $model.stoffwindelActive)
+          }
+          if model.toepfchenEnabled {
+            merkmalSchalter(
+              "Töpfchen", symbol: "MhPotty", kennung: "schalter-toepfchen",
+              an: $model.toepfchenActive)
+          }
+        }
+        .padding(.bottom, Mh.abstand3)
       }
       VStack(spacing: Mh.abstand2) {
         ForEach(WickelType.anzeigeReihenfolge) { typ in
@@ -152,23 +166,28 @@ struct HomeView: View {
       }
       rueckgaengig
       if let stats = model.stats {
-        LetzterEintrag(last: stats.last, stoffwindelEnabled: model.stoffwindelEnabled)
+        LetzterEintrag(
+          last: stats.last, stoffwindelEnabled: model.stoffwindelEnabled,
+          toepfchenEnabled: model.toepfchenEnabled)
         statistik(stats)
       }
     }
   }
 
-  /// Nur bei eingeschalteter Stoffwindel-Funktion: gilt für den nächsten Eintrag.
-  private var stoffwindelSchalter: some View {
-    Toggle(isOn: $model.stoffwindelActive) {
+  /// Umschaltfläche einer eingeschalteten Funktion (Stoffwindel, Töpfchen):
+  /// gilt für die folgenden Einträge, bis man sie zurückstellt.
+  private func merkmalSchalter(
+    _ titel: String, symbol: String, kennung: String, an: Binding<Bool>
+  ) -> some View {
+    Toggle(isOn: an) {
       HStack(spacing: Mh.abstand3) {
-        MhSymbol("MhDiaper").foregroundStyle(Mh.textSecondary)
-        Text("Stoffwindel").mhText(.label).foregroundStyle(Mh.textStrong)
+        MhSymbol(symbol).foregroundStyle(Mh.textSecondary)
+        Text(titel).mhText(.label).foregroundStyle(Mh.textStrong)
       }
     }
     .tint(Mh.primary)
     .frame(minHeight: Mh.touch)
-    .padding(.bottom, Mh.abstand3)
+    .accessibilityIdentifier(kennung)
   }
 
   private var rueckgaengig: some View {
@@ -190,18 +209,17 @@ struct HomeView: View {
 
   private func statistik(_ stats: WickelStats) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      PeriodenBlock(
-        titel: "Heute", periode: stats.today, stoffwindelEnabled: model.stoffwindelEnabled)
-      PeriodenBlock(
-        titel: "Letzte 7 Tage", periode: stats.week,
-        stoffwindelEnabled: model.stoffwindelEnabled)
-      PeriodenBlock(
-        titel: "Letzte 21 Tage", periode: stats.threeWeeks,
-        stoffwindelEnabled: model.stoffwindelEnabled)
-      PeriodenBlock(
-        titel: "Letzte 30 Tage", periode: stats.month,
-        stoffwindelEnabled: model.stoffwindelEnabled)
+      periodenBlock("Heute", stats.today)
+      periodenBlock("Letzte 7 Tage", stats.week)
+      periodenBlock("Letzte 21 Tage", stats.threeWeeks)
+      periodenBlock("Letzte 30 Tage", stats.month)
     }
+  }
+
+  private func periodenBlock(_ titel: String, _ periode: PeriodStats) -> some View {
+    PeriodenBlock(
+      titel: titel, periode: periode, stoffwindelEnabled: model.stoffwindelEnabled,
+      toepfchenEnabled: model.toepfchenEnabled)
   }
 }
 
@@ -212,6 +230,7 @@ struct HomeView: View {
 private struct LetzterEintrag: View {
   let last: LastEntry
   let stoffwindelEnabled: Bool
+  let toepfchenEnabled: Bool
 
   var body: some View {
     VStack(spacing: 0) {
@@ -280,7 +299,10 @@ private struct LetzterEintrag: View {
 
   @ViewBuilder
   private var marke: some View {
-    if stoffwindelEnabled && last.stoffwindel {
+    // Ein Eintrag trägt höchstens eines der beiden Merkmale.
+    if toepfchenEnabled && last.toepfchen {
+      MhMarke("Töpfchen").fixedSize()
+    } else if stoffwindelEnabled && last.stoffwindel {
       MhMarke("Stoffwindel").fixedSize()
     }
   }
@@ -292,6 +314,7 @@ private struct PeriodenBlock: View {
   let titel: String
   let periode: PeriodStats
   let stoffwindelEnabled: Bool
+  let toepfchenEnabled: Bool
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -304,6 +327,11 @@ private struct PeriodenBlock: View {
       if stoffwindelEnabled {
         WickelStatZeile(
           typ: nil, label: "Stoffwindel", prozent: periode.stoffwindelPct,
+          farbe: Mh.textTertiary)
+      }
+      if toepfchenEnabled {
+        WickelStatZeile(
+          typ: nil, label: "Töpfchen", prozent: periode.toepfchenPct,
           farbe: Mh.textTertiary)
       }
     }

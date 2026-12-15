@@ -8,17 +8,20 @@ struct OutboxEntry: Codable, Identifiable, Equatable {
   let type: String
   let time: Date
   let stoffwindel: Bool
+  /// Auf dem Töpfchen; nie zugleich mit `stoffwindel`.
+  let toepfchen: Bool
   /// true, solange der Eintrag direkt an den Server geht. Solche Einträge
   /// dürfen **nicht** zusätzlich ans iPhone gehen — das gäbe Doppel-Einträge.
   let direct: Bool
 
-  /// Einträge aus einer Version ohne Stoffwindel- bzw. Direkt-Feld bleiben
-  /// lesbar; ohne `direct` galt immer der Weg über das iPhone.
-  init(id: String, type: String, time: Date, stoffwindel: Bool, direct: Bool) {
+  /// Einträge aus einer Version ohne Stoffwindel-, Töpfchen- bzw. Direkt-Feld
+  /// bleiben lesbar; ohne `direct` galt immer der Weg über das iPhone.
+  init(id: String, type: String, time: Date, stoffwindel: Bool, toepfchen: Bool, direct: Bool) {
     self.id = id
     self.type = type
     self.time = time
     self.stoffwindel = stoffwindel
+    self.toepfchen = toepfchen
     self.direct = direct
   }
 
@@ -28,6 +31,7 @@ struct OutboxEntry: Codable, Identifiable, Equatable {
     type = try c.decode(String.self, forKey: .type)
     time = try c.decode(Date.self, forKey: .time)
     stoffwindel = try c.decodeIfPresent(Bool.self, forKey: .stoffwindel) ?? false
+    toepfchen = try c.decodeIfPresent(Bool.self, forKey: .toepfchen) ?? false
     direct = try c.decodeIfPresent(Bool.self, forKey: .direct) ?? false
   }
 }
@@ -59,6 +63,7 @@ final class WatchStore: NSObject, ObservableObject {
   @Published private(set) var lastType: WickelType?
   @Published private(set) var lastTime: Date?
   @Published private(set) var lastStoffwindel = false
+  @Published private(set) var lastToepfchen = false
 
   /// Noch nicht bestätigte Einträge.
   @Published private(set) var outbox: [OutboxEntry] = []
@@ -67,9 +72,23 @@ final class WatchStore: NSObject, ObservableObject {
   /// eingestellt und mit dem Stand mitgespiegelt.
   @Published private(set) var stoffwindelEnabled = false
 
-  /// Auswahl für den nächsten Eintrag. Wie am iPhone bewusst nicht
-  /// persistiert: nach jedem App-Start wieder aus.
-  @Published var stoffwindelActive = false
+  /// Dasselbe für den Töpfchen-Schalter. Ein iPhone mit älterer App nennt
+  /// das Feld nicht – dann bleibt der Schalter verborgen.
+  @Published private(set) var toepfchenEnabled = false
+
+  /// Auswahl für die folgenden Einträge: nie beide auf „Ja“. Wie am iPhone
+  /// bewusst nicht persistiert: nach jedem App-Start wieder aus.
+  @Published private(set) var merkmal = Merkmalwahl()
+
+  var stoffwindelActive: Bool {
+    get { merkmal.stoffwindel }
+    set { merkmal = merkmal.mitStoffwindel(newValue) }
+  }
+
+  var toepfchenActive: Bool {
+    get { merkmal.toepfchen }
+    set { merkmal = merkmal.mitToepfchen(newValue) }
+  }
 
   /// Übernommene Server-Verbindung; nil = alles läuft über das iPhone.
   @Published private(set) var connection: ServerConnection?
@@ -99,6 +118,7 @@ final class WatchStore: NSObject, ObservableObject {
   private var snapshotType: WickelType?
   private var snapshotTime: Date?
   private var snapshotStoffwindel = false
+  private var snapshotToepfchen = false
 
   /// Anzahl der Einträge von heute. Wird bewusst nicht angezeigt (die
   /// Watch-App bleibt auf Schnell-Eingabe beschränkt), ist aber die Grundlage
@@ -146,8 +166,9 @@ final class WatchStore: NSObject, ObservableObject {
       id: UUID().uuidString,
       type: type.rawValue,
       time: Date(),
-      // Der Schalter zählt nur, solange das iPhone die Funktion anbietet.
+      // Die Schalter zählen nur, solange das iPhone die Funktion anbietet.
       stoffwindel: stoffwindelEnabled && stoffwindelActive,
+      toepfchen: toepfchenEnabled && toepfchenActive,
       direct: direct != nil
     )
     outbox.append(entry)
@@ -169,7 +190,7 @@ final class WatchStore: NSObject, ObservableObject {
     // Warteschlange und wird nach der Aktivierung nachgereicht.
     guard session.activationState == .activated else { return }
 
-    let payload: [String: Any] = [
+    var payload: [String: Any] = [
       "v": 1,
       "action": "add",
       "id": entry.id,
@@ -177,6 +198,8 @@ final class WatchStore: NSObject, ObservableObject {
       "time": Self.isoFormatter.string(from: entry.time),
       "stoffwindel": entry.stoffwindel,
     ]
+    // Nur bei einem Töpfchen-Eintrag; fehlt das Feld, gilt „nein“.
+    if entry.toepfchen { payload["toepfchen"] = true }
     session.transferUserInfo(payload)
     if session.isReachable {
       session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
@@ -195,7 +218,8 @@ final class WatchStore: NSObject, ObservableObject {
   private func sendDirect(_ entry: OutboxEntry, type: WickelType, using api: DirectApi) {
     Task {
       do {
-        try await api.addEntry(type: type, stoffwindel: entry.stoffwindel)
+        try await api.addEntry(
+          type: type, stoffwindel: entry.stoffwindel, toepfchen: entry.toepfchen)
         // Bewusst als eigener Vorgang: schlägt das Nachladen fehl, darf
         // keinesfalls der Eintrag erneut entstehen.
         let snapshot = try? await api.stats()
@@ -223,6 +247,7 @@ final class WatchStore: NSObject, ObservableObject {
     snapshotType = type
     snapshotTime = entry.time
     snapshotStoffwindel = entry.stoffwindel
+    snapshotToepfchen = entry.toepfchen
     todayTotal += 1
     if let snapshot { apply(snapshot) }
     persistSnapshot()
@@ -237,7 +262,7 @@ final class WatchStore: NSObject, ObservableObject {
     guard let index = outbox.firstIndex(where: { $0.id == entry.id }) else { return }
     let relayed = OutboxEntry(
       id: entry.id, type: entry.type, time: entry.time,
-      stoffwindel: entry.stoffwindel, direct: false)
+      stoffwindel: entry.stoffwindel, toepfchen: entry.toepfchen, direct: false)
     outbox[index] = relayed
     saveOutbox()
     transmit(relayed)
@@ -270,6 +295,7 @@ final class WatchStore: NSObject, ObservableObject {
     snapshotType = snapshot.lastType
     snapshotTime = snapshot.lastTime
     snapshotStoffwindel = snapshot.lastStoffwindel
+    snapshotToepfchen = snapshot.lastToepfchen
     todayTotal = snapshot.todayTotal
   }
 
@@ -386,15 +412,18 @@ final class WatchStore: NSObject, ObservableObject {
     var type = snapshotType
     var time = snapshotTime
     var stoffwindel = snapshotStoffwindel
+    var toepfchen = snapshotToepfchen
     if let newest = outbox.max(by: { $0.time < $1.time }),
        time == nil || newest.time > time! {
       type = WickelType(rawValue: newest.type)
       time = newest.time
       stoffwindel = newest.stoffwindel
+      toepfchen = newest.toepfchen
     }
     lastType = type
     lastTime = time
     lastStoffwindel = stoffwindel
+    lastToepfchen = toepfchen
   }
 
   /// Übernimmt den vom iPhone gespiegelten Stand. Im Direktbetrieb kann er
@@ -404,7 +433,9 @@ final class WatchStore: NSObject, ObservableObject {
     snapshotType = (context["lastType"] as? String).flatMap(WickelType.init(rawValue:))
     snapshotTime = (context["lastTime"] as? String).flatMap(Self.parseDate)
     snapshotStoffwindel = context["lastStoffwindel"] as? Bool ?? false
+    snapshotToepfchen = context["lastToepfchen"] as? Bool ?? false
     stoffwindelEnabled = context["stoffwindelEnabled"] as? Bool ?? false
+    toepfchenEnabled = context["toepfchenEnabled"] as? Bool ?? false
     todayTotal = context["todayTotal"] as? Int ?? 0
     persistSnapshot()
     recompute()
@@ -415,7 +446,9 @@ final class WatchStore: NSObject, ObservableObject {
   private func persistSnapshot() {
     var stored: [String: Any] = [
       "lastStoffwindel": snapshotStoffwindel,
+      "lastToepfchen": snapshotToepfchen,
       "stoffwindelEnabled": stoffwindelEnabled,
+      "toepfchenEnabled": toepfchenEnabled,
       "todayTotal": todayTotal,
     ]
     if let snapshotType { stored["lastType"] = snapshotType.rawValue }
@@ -428,7 +461,9 @@ final class WatchStore: NSObject, ObservableObject {
     snapshotType = (stored["lastType"] as? String).flatMap(WickelType.init(rawValue:))
     snapshotTime = (stored["lastTime"] as? String).flatMap(Self.parseDate)
     snapshotStoffwindel = stored["lastStoffwindel"] as? Bool ?? false
+    snapshotToepfchen = stored["lastToepfchen"] as? Bool ?? false
     stoffwindelEnabled = stored["stoffwindelEnabled"] as? Bool ?? false
+    toepfchenEnabled = stored["toepfchenEnabled"] as? Bool ?? false
     todayTotal = stored["todayTotal"] as? Int ?? 0
   }
 
