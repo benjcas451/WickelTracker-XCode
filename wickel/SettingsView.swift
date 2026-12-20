@@ -515,52 +515,105 @@ struct BackupDokument: FileDocument {
   }
 }
 
-// MARK: - Info-Texte (identisch zur Flutter-/Android-App)
+// MARK: - Info-Texte (wie in der Android-App; die Teile zur Ablage auf dem Gerät sind eigene)
 
 extension SettingsView {
   static let apiInfoText = """
-    Die App spricht die Wickel-Tracker-API unter <Basis-URL>api.php an. Alle Antworten sind JSON.
+    Kurz gesagt
 
-    Endpunkte:
+    Im Modus "Lokal (SQLite)" bleibt alles auf diesem Gerät. Dann ist diese Seite nicht nötig.
+
+    In den Server-Modi speichert die App ihre Einträge auf einem eigenen Server, damit mehrere Geräte dieselben Daten sehen. Dafür braucht der Server eine kleine Schnittstelle (API), die die Aufrufe unten beantwortet. Diese Schnittstelle gehört nicht zur App, man richtet sie selbst ein.
+
+    Eigenen Server einrichten
+
+    1. Man braucht Webspace oder einen Server mit HTTPS, PHP und einer MariaDB- oder MySQL-Datenbank. Ein übliches Hosting-Paket genügt.
+    2. In der Datenbank die Tabelle anlegen. Der Befehl dafür steht unter "Aufbau Datenbank".
+    3. Einen Ordner anlegen, zum Beispiel https://example.org/wickel-tracker/, und dort eine Datei api.php ablegen, die die Aufrufe unten beantwortet. Diese Seite enthält alles, was ein Entwickler oder eine KI braucht, um die Datei zu schreiben.
+    4. Einen langen, zufälligen API-Key festlegen. Der Server antwortet nur, wenn die Anfrage ihn im Header "X-API-Key" mitbringt, sonst mit dem Status 401.
+    5. In der App die Datenquelle "Server (API-Key)" wählen, als Adresse den Ordner mit Schrägstrich am Ende eintragen (https://example.org/wickel-tracker/) und den Key hinterlegen. "api.php" hängt die App selbst an.
+
+    Grundregeln
+
+    • Alle Antworten sind JSON in UTF-8.
+    • Fehler kommen als {"error": "Text"} mit passendem HTTP-Status: 400 bei falscher Eingabe, 401 bei fehlendem oder falschem Key, 404 bei unbekanntem Aufruf.
+    • Zeitpunkte speichert der Server in UTC.
+
+    Diese Aufrufe braucht die App
+
+    • GET <Basis-URL>api.php?action=stats
+      Füllt die Startseite und die Statistik.
+      Antwort: {"today": {...}, "week": {...}, "threeWeeks": {...}, "month": {...}, "last": {...}}
+      Die vier Zeiträume sind heute, die letzten 7, 21 und 30 Tage. Jeder enthält "total" (Anzahl der Einträge) und die Anteile in ganzen Prozent: "urin", "stuhlgang", "beides", "stoffwindelPct", "toepfchenPct".
+      "last" ist der letzte Eintrag: {"type": "urin", "time": "2026-06-10T14:30:00+02:00", "stoffwindel": false, "toepfchen": false}. Gibt es noch keinen Eintrag, steht dort null.
+      Fehlen "stoffwindelPct", "toepfchenPct", "stoffwindel" oder "toepfchen", rechnet die App mit 0 beziehungsweise nein.
 
     • POST <Basis-URL>api.php?action=wickeln
-      Neuen Eintrag anlegen, Body: {"typ": "urin", "stoffwindel": false, "toepfchen": false}
-      Erlaubte Typen: urin, stuhlgang, beides
-      Ein Eintrag ist entweder Stoffwindel oder Töpfchen: beides zugleich
-      lehnt der Server ab. "toepfchen" darf fehlen (dann nein).
-      Antwort: {"ok": true, "id": 42, "typ": "urin", "zeit": "14:30"}
+      Legt einen Eintrag an. Die Uhrzeit setzt der Server selbst.
+      Body: {"typ": "urin", "stoffwindel": false}
+      Erlaubte Typen: urin, stuhlgang, beides.
+      Bei einem Töpfchen-Eintrag kommt "toepfchen": true dazu, sonst fehlt das Feld.
+      Ein Eintrag ist entweder Stoffwindel oder Töpfchen. Sind beide wahr, antwortet der Server mit 400 und {"error": "Ein Eintrag ist entweder Stoffwindel oder Töpfchen, nicht beides"}.
+      Antwort: {"ok": true, "id": 42, "typ": "urin", "zeit": "14:30", "stoffwindel": false, "toepfchen": false}
+
+    • POST <Basis-URL>api.php?action=undo_last
+      Löscht den letzten Eintrag ("Rückgängig").
+      Antwort: {"ok": true, "removed": 42}. Gibt es keinen Eintrag, kommt 404.
+
+    • GET <Basis-URL>api.php?action=verlauf&zeitraum=7t
+      Liefert die fertig gerechneten Diagramme für die Ansicht "Verlauf". Zeiträume: 7t, 30t, 6m, 1j. Bei einem anderen Wert kommt 400.
+      Der Aufbau der Antwort steht weiter unten. Fehlt dieser Aufruf auf dem Server, zeigt nur die Ansicht "Verlauf" eine Fehlermeldung, alles andere funktioniert.
+
+    Weitere Aufrufe des Servers
+
+    Die App nutzt sie nicht. Sie sind praktisch für andere Programme, etwa eine Haussteuerung.
 
     • GET <Basis-URL>api.php?action=last
-      Letzter Eintrag: {"typ": "...", "zeitstempel": "...", "zeit_kurz": "HH:MM"}
+      Letzter Eintrag: {"typ": "urin", "zeitstempel": "2026-06-10 12:30:00", "zeit_kurz": "12:30", "stoffwindel": false, "toepfchen": false}
+      Ohne Einträge: {"typ": "keine", "zeitstempel": null, "zeit_kurz": "-"}
 
     • GET <Basis-URL>api.php?action=heute
       Anzahl heute: {"anzahl": 7}
 
-    • GET <Basis-URL>api.php?action=stats
-      Statistik je Zeitraum (today, week, threeWeeks, month) mit total und
-      Prozentanteilen je Typ sowie stoffwindelPct und toepfchenPct, plus
-      "last": {"type": "...", "time": ISO8601, "stoffwindel": false, "toepfchen": false}
-
-    • POST <Basis-URL>api.php?action=undo_last
-      Letzten Eintrag löschen: {"ok": true, "removed": 42}
-
     • POST <Basis-URL>api.php?action=undo
-      Eintrag nach ID löschen, Body: {"id": 42}
+      Löscht einen Eintrag nach ID. Body: {"id": 42}
 
-    Authentifizierung:
-    • Header "X-API-Key: <Key>" ist in jedem Fall erforderlich – auch hinter mTLS.
-    • Im Modus "Server (mTLS-API)" zusätzlich ein Client-Zertifikat \
-    (client.crt + client.key) auf Transport-Ebene.
-    • Im Modus "Server (Cloudflare Access)" zusätzlich die Header \
-    "CF-Access-Client-Id: <ID>" und "CF-Access-Client-Secret: <Secret>".
+    Antwort von action=verlauf
 
-    Fehler kommen als {"error": "..."} mit passendem HTTP-Statuscode.
+    Der Server rechnet alles aus, die App zeichnet nur. Beispiel, gekürzt:
+
+    {"version": 1, "app": "wickel", "zeitraum": "7t", "zeitzone": "Europe/Berlin",
+     "von": "2026-06-04", "bis": "2026-06-10", "buendel": "tag",
+     "achse": [{"von": "2026-06-04", "bis": "2026-06-04", "label": "Do", "lang": "Donnerstag, 04.06.2026", "teilweise": false}],
+     "zusammenfassung": [{"name": "Ø Wechsel pro Tag", "wert": 7.1, "einheit": ""}],
+     "diagramme": [{"id": "wechsel", "art": "balken", "titel": "Wechsel pro Tag", "einheit": "", "gestapelt": true,
+       "reihen": [{"id": "urin", "name": "Urin", "farbe": "data-2", "werte": [3, 4, null]}]}]}
+
+    • "achse" hat einen Eintrag je Balken, von alt nach neu. Bei 7t und 30t ist das ein Tag, bei 6m eine Kalenderwoche (26 Wochen), bei 1j ein Monat (12 Monate). "label" ist die kurze Beschriftung, "lang" die ausgeschriebene. "teilweise" ist wahr beim Abschnitt, der noch läuft: heute, die laufende Woche oder der laufende Monat.
+    • Bei Woche und Monat stehen die Werte als Durchschnitt pro Tag.
+    • "zusammenfassung" sind die Kennzahlen über den Diagrammen.
+    • Jedes Diagramm hat "id", "art", "titel" und "einheit".
+      art "balken": "gestapelt" (wahr oder falsch) und "reihen". Jede Reihe hat "id", "name", "farbe" und "werte" mit genau so vielen Zahlen wie "achse". null bedeutet Lücke, 0 bedeutet nichts an diesem Tag.
+      art "kurve": wie Balken, als Linie gezeichnet.
+      art "kreis": "segmente" mit "id", "name", "farbe" und "wert".
+    • "farbe" ist ein Name von "data-1" bis "data-6", kein Farbwert.
+
+    Der Server der Entwickler liefert für den Wickel-Tracker: Balken "Wechsel pro Tag" (gestapelt nach Urin, Urin + Stuhl, Nur Stuhl), Kurve "Ø Abstand zwischen Wechseln" in Stunden und Kreis "Anteile". Gibt es im Zeitraum Töpfchen-Einträge, kommt der Balken "Töpfchen pro Tag" dazu. Die App zeichnet jedes Diagramm, das der Server schickt.
+
+    Anmeldung
+
+    • Die App sendet den Header "X-API-Key: <Key>" in allen Server-Modi mit, sobald ein Key eingetragen ist.
+    • "Server (API-Key)": Der Key ist der einzige Schutz. Unbedingt HTTPS verwenden.
+    • "Server (mTLS-API)": zusätzlich ein Client-Zertifikat (client.crt und client.key). Das Zertifikat prüft der Webserver, nicht die api.php. Der Server der Entwickler verlangt bei gültigem Zertifikat keinen Key mehr.
+    • "Server (Cloudflare Access)": zusätzlich die Header "CF-Access-Client-Id: <ID>" und "CF-Access-Client-Secret: <Secret>". Cloudflare prüft sie, bevor die Anfrage den Server erreicht. Der Key bleibt nötig.
     """
 
   static let dbInfoText = """
-    Im Modus "Lokal (SQLite)" speichert die App alle Einträge in der Datenbank \
-    wickel_demo.db im app-privaten Speicher. Andere Apps haben keinen Zugriff, \
-    es findet keine Synchronisation statt.
+    Es gibt zwei Datenbanken, je nach Datenquelle: eine auf diesem Gerät und eine auf dem eigenen Server.
+
+    Auf diesem Gerät (Modus "Lokal (SQLite)")
+
+    Die App speichert alle Einträge in der Datei wickel_demo.db im Ordner der App. Dieser Ordner ist auch in der Dateien-App zu sehen. Wer die Datei dort löscht, löscht alle Einträge. Es findet keine Synchronisation statt. Die App legt die Tabelle selbst an, man muss nichts einrichten.
 
     Tabelle "entries":
 
@@ -571,8 +624,7 @@ extension SettingsView {
       TEXT: urin, stuhlgang oder beides
 
     • time
-      TEXT, Zeitpunkt als ISO 8601 in UTC gespeichert (dadurch chronologisch \
-    sortierbar), Anzeige in lokaler Zeit
+      TEXT, Zeitpunkt als ISO 8601 in UTC gespeichert (dadurch chronologisch sortierbar), Anzeige in lokaler Zeit
 
     • stoffwindel
       INTEGER (0/1): Eintrag war eine Stoffwindel
@@ -580,12 +632,33 @@ extension SettingsView {
     • toepfchen
       INTEGER (0/1): Eintrag war auf dem Töpfchen (nie zugleich Stoffwindel)
 
-    Die Statistik (heute / 7 Tage / 3 Wochen / 30 Tage) wird lokal aus diesen \
-    Einträgen berechnet – mit denselben Prozentwerten wie die Server-API.
+    Die Statistik (heute / 7 Tage / 3 Wochen / 30 Tage) wird lokal aus diesen Einträgen berechnet – mit denselben Prozentwerten wie die Server-API. Die Ansicht "Verlauf" zeigt in diesem Modus nur Beispieldaten, echte Diagramme rechnet ein Server.
+
+    Auf dem eigenen Server (Server-Modi)
+
+    Der Server braucht eine Tabelle mit denselben Feldern. Für MariaDB oder MySQL legt dieser Befehl sie an:
+
+    CREATE TABLE entries (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      type VARCHAR(20) NOT NULL,
+      time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      stoffwindel TINYINT(1) NOT NULL DEFAULT 0,
+      toepfchen TINYINT(1) NOT NULL DEFAULT 0
+    ) CHARACTER SET utf8mb4;
+
+    • type: urin, stuhlgang oder beides
+    • time: Zeitpunkt in UTC
+    • stoffwindel und toepfchen: 0 oder 1, nie beide 1
+
+    Wer einen älteren Server ohne Töpfchen hat, ergänzt die Spalte so:
+
+    ALTER TABLE entries ADD COLUMN toepfchen TINYINT(1) NOT NULL DEFAULT 0;
+
+    Welche Aufrufe der Server beantworten muss, steht unter "Aufbau API".
 
     Sicherung & Gerätewechsel
 
-    Die Einträge liegen in der SQLite-Datei im app-privaten Speicher und werden \
+    Die Einträge liegen in der SQLite-Datei im Ordner der App und werden \
     vom iCloud-Backup mitgesichert – nach einer Wiederherstellung sind sie also wieder da.
 
     Der API-Key liegt dagegen nicht in den Einstellungen, sondern in der Keychain. \

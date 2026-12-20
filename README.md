@@ -169,8 +169,8 @@ Kennzahlen und Diagramme, die auch die Webseite zeigt.
 `GET <Basis>api.php?action=verlauf&zeitraum=7t|30t|6m|1j` (Schutz wie bei
 allen anderen Aufrufen) und zeichnet, was im JSON steht – in der Reihenfolge
 des Servers, mit dessen Titeln, Namen, Einheiten und Farbrollen (`data-1` …
-`data-6`). Format: „Verlauf-Vertrag“, Version 1 (im Design-Guide,
-`docs/verlauf-vertrag.md`). In der App gibt es keine Bündelung, keine
+`data-6`). Format: „Verlauf-Vertrag“, Version 1
+([`docs/verlauf-vertrag.md`](docs/verlauf-vertrag.md)). In der App gibt es keine Bündelung, keine
 Durchschnitte und keine Zeitzonenlogik; nur die Prozentanteile im Ring, die
 Summe im Hinweis und die Achsenskala entstehen in der Oberfläche. Kommt
 später ein Diagramm dazu, ändert sich nur der Server. Eine unbekannte
@@ -266,12 +266,33 @@ Alle Endpunkte unter `<Basis-URL>api.php`, Antworten JSON.
 |---|---|
 | `POST api.php?action=wickeln` | Eintrag anlegen: `{"typ": "urin", "stoffwindel": false}` (Server stempelt die Zeit selbst); bei einem Töpfchen-Eintrag zusätzlich `"toepfchen": true` |
 | `GET api.php?action=stats` | Statistik je Zeitraum mit total + Prozentanteilen je Typ, `stoffwindelPct` und `toepfchenPct`, plus `last` (mit `stoffwindel`, `toepfchen`) |
+| `GET api.php?action=verlauf&zeitraum=7t\|30t\|6m\|1j` | Fertig gerechnete Antwort für die Ansicht „Verlauf“ (Verlauf-Vertrag Version 1): Achse, Kennzahlen, Diagramme; 400 bei unbekanntem Zeitraum |
 | `GET api.php?action=last` | letzter Eintrag |
 | `GET api.php?action=heute` | Anzahl heute |
 | `POST api.php?action=undo_last` | letzten Eintrag löschen (404 = keiner vorhanden) |
 | `POST api.php?action=undo` | Eintrag nach ID löschen: `{"id": 42}` |
 
 Lokale Tabelle: `entries(id, type, time, stoffwindel, toepfchen)`.
+
+Die App nutzt davon nur `stats`, `wickeln`, `undo_last` und `verlauf`; `last`, `heute` und `undo` sind für
+andere Programme da (z. B. Home Assistant).
+
+### Eigenen Server einrichten
+
+Die Server-Seite gehört nicht zu diesem Repo. Wer einen eigenen Server betreiben will, braucht HTTPS, PHP und
+MariaDB/MySQL, diese Tabelle und eine `api.php`, die die Aufrufe oben beantwortet und den Header `X-API-Key`
+prüft (sonst `401`). Dieselbe Anleitung steht in der App unter Einstellungen → „Aufbau API“ und
+„Aufbau Datenbank“.
+
+```sql
+CREATE TABLE entries (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  type VARCHAR(20) NOT NULL,                        -- urin, stuhlgang, beides
+  time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, -- UTC
+  stoffwindel TINYINT(1) NOT NULL DEFAULT 0,
+  toepfchen TINYINT(1) NOT NULL DEFAULT 0           -- nie zugleich mit stoffwindel
+) CHARACTER SET utf8mb4;
+```
 
 ### Stoffwindel und Töpfchen
 
